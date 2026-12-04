@@ -8,19 +8,32 @@
 
   const cents = (text) => Math.round(Number(text.replace(/\./g, "").replace(",", ".")) * 100);
 
+  // Unisce gli elementi di una riga: uno spazio solo se tra due pezzi c'è davvero un vuoto.
+  // (pdf.js spezza le parole alle legature, es. "a" + "ffi" + "tto": non vanno separate.)
+  function joinItems(items) {
+    let out = "";
+    let end = null;
+    for (const it of items) {
+      const gap = end === null ? 0 : it.transform[4] - end;
+      if (out && gap > 1.5 && !/\s$/.test(out) && !/^\s/.test(it.str)) out += " ";
+      out += it.str;
+      end = it.transform[4] + (it.width || 0);
+    }
+    return out.replace(/[\u0000-\u001f\s]+/g, " ").trim();
+  }
+
   // Raggruppa gli elementi di testo di una pagina in righe, in base alla posizione verticale.
   function itemsToLines(items) {
     const rows = [];
     for (const it of items) {
-      if (!it.str.trim()) continue;
+      if (!it.str) continue;
       const y = it.transform[5];
       const row = rows.find((r) => Math.abs(r.y - y) < 2);
       if (row) row.items.push(it); else rows.push({ y, items: [it] });
     }
     return rows
       .sort((a, b) => b.y - a.y)
-      .map((r) => r.items.sort((a, b) => a.transform[4] - b.transform[4]).map((i) => i.str).join(" ")
-        .replace(/[\u0000-\u001f\s]+/g, " ").trim());
+      .map((r) => joinItems(r.items.sort((a, b) => a.transform[4] - b.transform[4])));
   }
 
   // Da righe di testo a movimenti. Restituisce anche gli avvisi di controllo.

@@ -40,7 +40,28 @@
     if (ALWAYS_QUEUE.some((re) => re.test(d))) return null;
     if (SPLIT.test(d)) return SPLIT_CATEGORIES[turn % 2];
     for (const [re, category] of FIXED) if (re.test(d)) return category;
-    return memory?.get(d) ?? null;
+    if (!memory) return null;
+    const exact = memory.get(d);
+    if (exact) return exact;
+    return byPrefix(d, memory);
+  }
+
+  // Le descrizioni dell'estratto conto sono tagliate (circa 17 caratteri): se il testo è l'inizio
+  // di una o più voci già note, e tutte hanno la stessa categoria, si usa quella.
+  const compact = (t) => t.replace(/[^a-z0-9]/g, "");
+  function byPrefix(d, memory) {
+    const c = compact(d);
+    if (c.length < 10) return null;
+    let found = null;
+    for (const [key, category] of memory) {
+      const k = compact(key);
+      // Una delle due forme è l'inizio dell'altra (l'estratto taglia, o aggiunge un suffisso).
+      const match = k.length > c.length ? k.startsWith(c) : k.length >= 12 && c.startsWith(k);
+      if (!match) continue;
+      if (found && found !== category) return null;
+      found = category;
+    }
+    return found;
   }
 
   // Nomi vecchi usati nell'Excel, ricondotti alle categorie ufficiali.
