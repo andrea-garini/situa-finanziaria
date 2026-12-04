@@ -1,0 +1,397 @@
+"use strict";
+
+const CATEGORIES = [
+  "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
+  "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
+  "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
+  "Famiglia", "Rimborso", "Altro",
+];
+const QUEUE = "da_classificare";
+const PAGE = 100;
+
+const $ = (id) => document.getElementById(id);
+const euro = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", useGrouping: "always" });
+const dayFmt = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+const monthFmt = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric", timeZone: "UTC" });
+
+let db;
+let state = { userId: null, accounts: [], transactions: [], shown: PAGE, editing: null };
+
+/* ---------- utilità ---------- */
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+}
+
+function fillSelect(select, options, selected) {
+  const previous = selected ?? select.value;
+  select.replaceChildren(...options.map(([value, label]) => new Option(label, value)));
+  if (options.some(([value]) => value === previous)) select.value = previous;
+}
+
+const categoryOptions = (emptyLabel) => [["", emptyLabel], ...CATEGORIES.map((c) => [c, c])];
+
+// Accetta "1.234,56", "1234,56", "12.50", "1.000". Restituisce null se non valido.
+function parseAmount(text) {
+  let s = String(text).replace(/[\s€]/g, "");
+  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+  else if (/^\d+([.,]\d{1,2})?$/.test(s)) s = s.replace(",", ".");
+  else return null;
+  const value = Number(s);
+  return value > 0 && Number.isFinite(value) ? value : null;
+}
+
+function today() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
+const accountName = (id) => state.accounts.find((a) => a.id === id)?.name ?? "—";
+const isQueued = (t) => t.status === QUEUE;
+
+function showError(message) {
+  $("app-error").textContent = message || "";
+  $("app-error").hidden = !message;
+  if (message) window.scrollTo({ top: 0 });
+}
+
+function describeError(error) {
+  if (/fetch|network/i.test(error.message)) {
+    return "Impossibile contattare il database. Controlla la connessione; se Supabase è in pausa, riattivalo dalla dashboard.";
+  }
+  return "Errore: " + error.message;
+}
+
+async function run(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+
+// Disabilita il pulsante mentre salva, per evitare doppi inserimenti.
+async function busy(button, action, onError = showError) {
+  button.disabled = true;
+  try {
+    onError("");
+    await action();
+  } catch (error) {
+    onError(describeError(error));
+  } finally {
+    button.disabled = false;
+  }
+}
+
+/* ---------- dati ---------- */
+
+// Supabase restituisce al massimo 1000 righe per richiesta.
+async function loadAllTransactions() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const batch = await run(db.from("transactions").select("*")
+      .order("booked_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, from + 999));
+    rows.push(...batch);
+    if (batch.length < 1000) return rows;
+  }
+}
+
+async function reload() {
+  const userId = state.userId;
+  const [accounts, transactions] = await Promise.all([
+    run(db.from("accounts").select("*").order("name")),
+    loadAllTransactions(),
+  ]);
+  if (userId !== state.userId) return; // nel frattempo l'utente è uscito
+  state.accounts = accounts;
+  state.transactions = transactions;
+  render();
+}
+
+async function updateTransaction(id, changes) {
+  const row = await run(db.from("transactions").update(changes).eq("id", id).select().single());
+  state.transactions = state.transactions.map((t) => (t.id === id ? row : t));
+  render();
+}
+
+/* ---------- viste ---------- */
+
+function render() {
+  renderControls();
+  renderList();
+  renderQueue();
+  renderAccounts();
+}
+
+function renderControls() {
+  const accounts = state.accounts.map((a) => [a.id, a.name]);
+  const months = [...new Set(state.transactions.map((t) => t.booked_on.slice(0, 7)))].sort().reverse();
+  fillSelect($("f-month"), [["", "Tutti"], ...months.map((m) => [m, monthFmt.format(new Date(m + "-01"))])]);
+  fillSelect($("f-account"), [["", "Tutti"], ...accounts]);
+  fillSelect($("f-category"), [["", "Tutte"], [QUEUE, "Da classificare"], ...CATEGORIES.map((c) => [c, c])]);
+  fillSelect($("new-form").elements.account_id, accounts);
+  $("no-accounts").hidden = accounts.length > 0;
+  $("new-form").hidden = accounts.length === 0;
+}
+
+function filtered() {
+  const month = $("f-month").value;
+  const account = $("f-account").value;
+  const category = $("f-category").value;
+  const text = $("f-text").value.trim().toLowerCase();
+  return state.transactions.filter((t) =>
+    (!month || t.booked_on.startsWith(month)) &&
+    (!account || t.account_id === account) &&
+    (!category || (category === QUEUE ? isQueued(t) : !isQueued(t) && t.category === category)) &&
+    (!text || `${t.description} ${t.note ?? ""}`.toLowerCase().includes(text)));
+}
+
+function txHead(t) {
+  const amount = Number(t.amount);
+  return el("div", { className: "tx-head" },
+    el("div", { className: "tx-text" },
+      el("strong", { textContent: t.description }),
+      el("small", { className: "muted", textContent: `${dayFmt.format(new Date(t.booked_on))} · ${accountName(t.account_id)}` }),
+      t.note ? el("small", { textContent: "Nota: " + t.note }) : null),
+    el("span", { className: amount < 0 ? "amount out" : "amount in", textContent: (amount > 0 ? "+" : "") + euro.format(amount) }));
+}
+
+function renderList() {
+  const rows = filtered();
+  $("list-summary").textContent = state.transactions.length === 0
+    ? "Nessun movimento. Aggiungine uno dalla scheda “Inserisci”."
+    : `${rows.length} movimenti`;
+  $("tx-list").replaceChildren(...rows.slice(0, state.shown).map((t) => {
+    const button = el("button", { type: "button", className: "tx" },
+      txHead(t),
+      el("span", { className: isQueued(t) ? "tag pending" : "tag", textContent: isQueued(t) ? "Da classificare" : t.category ?? "—" }));
+    button.addEventListener("click", () => openEdit(t));
+    return el("li", {}, button);
+  }));
+  $("more").hidden = rows.length <= state.shown;
+}
+
+function renderQueue() {
+  const rows = state.transactions.filter(isQueued);
+  $("queue-count").textContent = rows.length;
+  $("queue-count").hidden = rows.length === 0;
+
+  // Mantiene scelte e note non ancora salvate sulle altre righe.
+  const drafts = new Map([...$("queue-list").querySelectorAll("form")].map((f) =>
+    [f.dataset.id, { category: f.elements.category.value, note: f.elements.note.value }]));
+
+  if (rows.length === 0) {
+    $("queue-list").replaceChildren(el("li", { className: "card", textContent: "Niente da classificare." }));
+    return;
+  }
+  $("queue-list").replaceChildren(...rows.map((t) => {
+    const draft = drafts.get(t.id);
+    const select = el("select", { name: "category", required: true, ariaLabel: "Categoria" });
+    fillSelect(select, categoryOptions("Scegli categoria…"), draft?.category ?? t.category ?? "");
+    const note = el("input", { name: "note", maxLength: 500, placeholder: "Nota", ariaLabel: "Nota", value: draft?.note ?? t.note ?? "" });
+    const save = el("button", { type: "submit", className: "primary", textContent: "Salva" });
+    const form = el("form", { className: "card" }, txHead(t), el("div", { className: "queue-controls" }, select, note, save));
+    form.dataset.id = t.id;
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      busy(save, () => updateTransaction(t.id, { category: select.value, note: note.value.trim() || null, status: "manuale" }));
+    });
+    return el("li", {}, form);
+  }));
+}
+
+function renderAccounts() {
+  $("quick-accounts").hidden = state.accounts.length > 0;
+  $("account-list").replaceChildren(...state.accounts.map((a) => {
+    const count = state.transactions.filter((t) => t.account_id === a.id).length;
+    return el("li", { className: "card row" },
+      el("strong", { textContent: a.name }),
+      el("span", { className: "muted", textContent: `${a.kind} · ${count} movimenti` }));
+  }));
+}
+
+function showTab(name) {
+  for (const button of document.querySelectorAll("nav button")) {
+    const active = button.dataset.tab === name;
+    button.classList.toggle("active", active);
+    $("tab-" + button.dataset.tab).hidden = !active;
+  }
+  showError("");
+}
+
+/* ---------- modifica ---------- */
+
+function openEdit(t) {
+  state.editing = t;
+  const form = $("edit-form");
+  $("edit-info").textContent = `${dayFmt.format(new Date(t.booked_on))} · ${t.description} · ${euro.format(Number(t.amount))}`;
+  fillSelect(form.elements.category, categoryOptions("Da classificare"), isQueued(t) ? "" : t.category ?? "");
+  form.elements.note.value = t.note ?? "";
+  // Si possono eliminare solo i movimenti inseriti a mano.
+  $("edit-delete").hidden = !t.dedupe_key.startsWith("manual:");
+  editError("");
+  $("edit-dialog").showModal();
+}
+
+function editError(message) {
+  $("edit-error").textContent = message || "";
+  $("edit-error").hidden = !message;
+}
+
+/* ---------- sessione ---------- */
+
+async function applySession(session) {
+  const userId = session?.user.id ?? null;
+  $("loading").hidden = true;
+  $("login-view").hidden = !!userId;
+  $("app-view").hidden = !userId;
+  if (userId === state.userId) return;
+  state = { userId, accounts: [], transactions: [], shown: PAGE, editing: null };
+  // Nessun dato del vecchio utente resta nella pagina.
+  for (const form of document.querySelectorAll("form")) form.reset();
+  $("queue-list").replaceChildren();
+  if ($("edit-dialog").open) $("edit-dialog").close();
+  $("new-form").elements.booked_on.value = today();
+  showTab("movimenti");
+  render();
+  if (!userId) return;
+  $("list-summary").textContent = "Caricamento…";
+  try {
+    await reload();
+  } catch (error) {
+    $("list-summary").textContent = "";
+    showError(describeError(error));
+  }
+}
+
+/* ---------- eventi ---------- */
+
+function bindEvents() {
+  $("login-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const button = form.querySelector("button");
+    button.disabled = true;
+    $("login-error").hidden = true;
+    const { error } = await db.auth.signInWithPassword({
+      email: form.elements.email.value.trim(),
+      password: form.elements.password.value,
+    });
+    button.disabled = false;
+    if (error) {
+      $("login-error").textContent = /invalid login/i.test(error.message)
+        ? "Email o password non corretti." : describeError(error);
+      $("login-error").hidden = false;
+    }
+  });
+
+  $("logout").addEventListener("click", () => db.auth.signOut({ scope: "local" }));
+
+  for (const button of document.querySelectorAll("nav button")) {
+    button.addEventListener("click", () => showTab(button.dataset.tab));
+  }
+
+  for (const id of ["f-month", "f-account", "f-category", "f-text"]) {
+    $(id).addEventListener("input", () => { state.shown = PAGE; renderList(); });
+  }
+  $("more").addEventListener("click", () => { state.shown += PAGE; renderList(); });
+
+  fillSelect($("new-form").elements.category, categoryOptions("Da classificare"));
+  $("new-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const f = form.elements;
+    const message = $("new-message");
+    const say = (text, isError) => {
+      message.textContent = text;
+      message.className = isError ? "error" : "success";
+      message.hidden = !text;
+    };
+    const value = parseAmount(f.amount.value);
+    if (value === null) return say("Importo non valido. Esempio: 12,50", true);
+    if (!f.description.value.trim()) return say("Scrivi una descrizione.", true);
+    busy(form.querySelector("button[type=submit]"), async () => {
+      const category = f.category.value || null;
+      const row = await run(db.from("transactions").insert({
+        account_id: f.account_id.value,
+        booked_on: f.booked_on.value,
+        description: f.description.value.trim(),
+        amount: Number(f.sign.value) * value,
+        category,
+        status: category ? "manuale" : QUEUE,
+        note: f.note.value.trim() || null,
+        dedupe_key: "manual:" + crypto.randomUUID(),
+      }).select().single());
+      state.transactions = [row, ...state.transactions]
+        .sort((a, b) => b.booked_on.localeCompare(a.booked_on) || b.created_at.localeCompare(a.created_at));
+      render();
+      f.amount.value = f.description.value = f.note.value = f.category.value = "";
+      say("Movimento salvato.", false);
+    }, (text) => say(text, true));
+  });
+
+  $("account-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const form = event.target;
+    const name = form.elements.name.value.trim();
+    if (!name) return;
+    busy(form.querySelector("button"), async () => {
+      await run(db.from("accounts").insert({ name, kind: form.elements.kind.value }));
+      form.reset();
+      await reload();
+    });
+  });
+
+  $("create-defaults").addEventListener("click", (event) => {
+    busy(event.target, async () => {
+      await run(db.from("accounts").insert([
+        { name: "Imagin", kind: "corrente" },
+        { name: "Intesa San Paolo", kind: "corrente" },
+        { name: "Revolut", kind: "investimenti" },
+      ]));
+      await reload();
+    });
+  });
+
+  $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
+  $("edit-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const f = event.target.elements;
+    const category = f.category.value || null;
+    busy(event.submitter, async () => {
+      await updateTransaction(state.editing.id, {
+        category,
+        status: category ? "manuale" : QUEUE,
+        note: f.note.value.trim() || null,
+      });
+      $("edit-dialog").close();
+    }, editError);
+  });
+  $("edit-delete").addEventListener("click", (event) => {
+    const t = state.editing;
+    if (!confirm(`Eliminare definitivamente “${t.description}”?`)) return;
+    busy(event.target, async () => {
+      await run(db.from("transactions").delete().eq("id", t.id));
+      state.transactions = state.transactions.filter((x) => x.id !== t.id);
+      render();
+      $("edit-dialog").close();
+    }, editError);
+  });
+}
+
+function start() {
+  if (!window.supabase) {
+    $("loading").textContent = "Impossibile caricare la libreria di Supabase. Controlla la connessione e ricarica la pagina.";
+    return;
+  }
+  const { supabaseUrl, supabaseKey } = window.APP_CONFIG;
+  db = window.supabase.createClient(supabaseUrl, supabaseKey);
+  bindEvents();
+  // setTimeout: Supabase sconsiglia di chiamare il client dentro questa callback.
+  db.auth.onAuthStateChange((_event, session) => setTimeout(() => applySession(session), 0));
+}
+
+start();

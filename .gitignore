@@ -1,0 +1,7 @@
+# Mai pubblicare dati finanziari
+*.pdf
+*.xlsx
+*.xls
+*.csv
+.env*
+.DS_Store

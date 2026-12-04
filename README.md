@@ -1,0 +1,19 @@
+# situa-finanziaria
+
+App web statica di finanza personale: HTML e JavaScript, database e login su Supabase.
+
+## Funzioni (prima versione)
+- Login con email e password
+- Lista movimenti con filtri per mese, conto, categoria e testo
+- Coda "Da classificare"
+- Inserimento manuale dei movimenti
+- Gestione dei conti
+
+## Pubblicazione con GitHub Pages
+Settings → Pages → Source: "Deploy from a branch" → branch `main`, cartella `/ (root)`.
+
+## Sicurezza
+- Il repository è pubblico: **non caricare estratti conto, Excel, export o dati personali.**
+- `config.js` contiene solo la chiave *publishable*. Non aggiungere mai chiavi *secret* o *service_role*.
+- Ogni tabella ha la Row Level Security: ogni utente vede solo le proprie righe.
+- In Supabase le nuove registrazioni vanno disattivate.
