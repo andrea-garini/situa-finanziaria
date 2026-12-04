@@ -4,7 +4,7 @@ const CATEGORIES = [
   "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
   "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
   "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
-  "Famiglia", "Rimborso", "Altro",
+  "Famiglia", "Rimborso", "Stipendio", "Altro",
 ];
 const QUEUE = "da_classificare";
 const PAGE = 100;

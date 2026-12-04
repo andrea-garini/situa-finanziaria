@@ -8,7 +8,7 @@
     "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
     "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
     "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
-    "Famiglia", "Rimborso", "Altro",
+    "Famiglia", "Rimborso", "Stipendio", "Altro",
   ];
 
   // Normalizzazione usata anche per salvare e cercare le regole di memoria.
@@ -41,6 +41,7 @@
     [/o\/s atm use cost|^costo (ricarica carta|bonifico)|^comm\.? ?prelievo/, "Commissioni bancarie"],
     [/^bonifico .*andrea garini/, "Trasferimento"],
     [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
+    [/^salary transfer\b/, "Stipendio"],
     [/^estanco 419\b/, "Altro"],
   [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
