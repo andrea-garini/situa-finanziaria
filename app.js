@@ -111,17 +111,36 @@ async function reload() {
   state.accounts = accounts;
   state.transactions = transactions;
   render();
+  applyRulesToQueue();
 }
 
 // Ricorda la scelta manuale: la prossima volta la stessa descrizione viene classificata da sola.
 async function learn(description, category) {
   if (!category || Classifier.alwaysQueue(description)) return;
-  const pattern = Classifier.normalize(description);
+  const pattern = Classifier.stem(description);
   if (state.rules.get(pattern) === category) return;
   try {
     await run(db.from("rules").upsert({ pattern, category }, { onConflict: "user_id,pattern" }));
     state.rules.set(pattern, category);
   } catch { /* la scelta è già salvata sul movimento: la memoria è un di più */ }
+}
+
+// Applica le regole alle righe ancora in coda (es. dopo aver scelto una categoria per un esercente).
+async function applyRulesToQueue() {
+  const byCategory = new Map();
+  for (const t of state.transactions) {
+    if (t.status !== QUEUE || Classifier.alwaysQueue(t.description)) continue;
+    const category = Classifier.classify(t.description, state.rules);
+    if (!category) continue;
+    byCategory.set(category, [...(byCategory.get(category) ?? []), t.id]);
+  }
+  for (const [category, ids] of byCategory) {
+    try {
+      await run(db.from("transactions").update({ category, status: "auto" }).in("id", ids));
+      state.transactions = state.transactions.map((t) => (ids.includes(t.id) ? { ...t, category, status: "auto" } : t));
+    } catch { /* resta in coda: si potrà classificare a mano */ }
+  }
+  if (byCategory.size) render();
 }
 
 async function updateTransaction(id, changes) {
@@ -216,6 +235,7 @@ function renderQueue() {
       busy(save, async () => {
         await updateTransaction(t.id, { category: select.value, note: note.value.trim() || null, status: "manuale" });
         await learn(t.description, select.value);
+        await applyRulesToQueue();
       });
     });
     return el("li", {}, form);
@@ -486,6 +506,7 @@ function bindEvents() {
         note: f.note.value.trim() || null,
       });
       await learn(t.description, category);
+      await applyRulesToQueue();
       $("edit-dialog").close();
     }, editError);
   });

@@ -14,6 +14,18 @@
   // Normalizzazione usata anche per salvare e cercare le regole di memoria.
   const normalize = (text) => String(text).replace(/[\u0000-\u001f\s]+/g, " ").trim().toLowerCase();
 
+  // Forma "base" di una descrizione: toglie i codici che cambiano a ogni pagamento
+  // (es. "BOLT.EU/P/2611301" -> "bolt.eu/p/", "Amazon Prime*NK9D42FL4" -> "amazon prime*").
+  function stem(text) {
+    const n = normalize(text);
+    const s = n
+      .replace(/\d{4,}.*$/, "")
+      .replace(/(?<=[*\/ ])(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{7,}/g, "")
+      .replace(/(?<= )(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{5,}$/, "")
+      .replace(/\s+/g, " ").trim();
+    return s.length >= 4 ? s : n;
+  }
+
   // Sempre da classificare a mano, finché non c'è una nota.
   const ALWAYS_QUEUE = [/^ricarica conto/];
 
@@ -42,7 +54,7 @@
     if (SPLIT.test(d)) return SPLIT_CATEGORIES[turn % 2];
     for (const [re, category] of FIXED) if (re.test(d)) return category;
     if (!memory) return null;
-    const exact = memory.get(d);
+    const exact = memory.get(d) ?? memory.get(stem(d));
     if (exact) return exact;
     return byPrefix(d, memory);
   }
@@ -92,6 +104,6 @@
   const isSplit = (description) => SPLIT.test(normalize(description));
   const alwaysQueue = (description) => isSplit(description) || ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
 
-  const api = { CATEGORIES, normalize, classify, buildMemory, alwaysQueue, isSplit };
+  const api = { CATEGORIES, normalize, stem, classify, buildMemory, alwaysQueue, isSplit };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Classifier = api;
 })(typeof window !== "undefined" ? window : globalThis);
