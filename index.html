@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self'; connect-src https://qikgltygjhwjbmemglbj.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'self'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; worker-src 'self'; style-src 'self'; connect-src https://qikgltygjhwjbmemglbj.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'self'; object-src 'none'">
   <title>Situa Finanziaria</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -38,6 +38,7 @@
       <button type="button" data-tab="movimenti" class="active">Movimenti</button>
       <button type="button" data-tab="coda">Da classificare <span id="queue-count" class="badge" hidden></span></button>
       <button type="button" data-tab="nuovo">Inserisci</button>
+      <button type="button" data-tab="importa">Importa</button>
       <button type="button" data-tab="conti">Conti</button>
     </nav>
 
@@ -79,6 +80,19 @@
           <label>Nota <input name="note" maxlength="500"></label>
           <p id="new-message" role="status" hidden></p>
           <button type="submit" class="primary">Salva movimento</button>
+        </form>
+      </section>
+
+      <section id="tab-importa" hidden>
+        <p id="import-no-accounts" class="card" hidden>Prima crea i conti nella scheda “Conti”.</p>
+        <form id="import-form" class="card">
+          <h2>Importa estratto conto Imagin (PDF)</h2>
+          <p class="muted">Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
+          <label>Conto <select name="account_id" required></select></label>
+          <label>File PDF <input type="file" name="file" accept="application/pdf" required></label>
+          <p id="import-message" role="status" hidden></p>
+          <div id="import-preview" hidden></div>
+          <button type="submit" id="import-go" class="primary" hidden>Importa movimenti</button>
         </form>
       </section>
 
@@ -124,6 +138,8 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.104.1/dist/umd/supabase.js" crossorigin="anonymous"></script>
   <script src="config.js"></script>
+  <script src="classifier.js"></script>
+  <script src="parser-imagin.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

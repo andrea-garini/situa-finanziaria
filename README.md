@@ -8,6 +8,8 @@ App web statica di finanza personale: HTML e JavaScript, database e login su Sup
 - Coda "Da classificare"
 - Inserimento manuale dei movimenti
 - Gestione dei conti
+- Importazione dell'estratto conto Imagin (PDF), letto nel browser con pdf.js (cartella `vendor/`)
+- Classificazione automatica con regole fisse e memoria delle scelte manuali
 
 ## Pubblicazione con GitHub Pages
 Settings → Pages → Source: "Deploy from a branch" → branch `main`, cartella `/ (root)`.

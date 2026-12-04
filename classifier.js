@@ -1,0 +1,66 @@
+"use strict";
+// Classificatore dei movimenti. Restituisce la categoria oppure null (= resta "Da classificare").
+// 1) regole fisse, confermate da Andrea (vedi documento "Decisioni pulizia Transactions");
+// 2) memoria: descrizione identica già categorizzata in passato (tabella rules del database).
+
+(function (root) {
+  const CATEGORIES = [
+    "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
+    "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
+    "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
+    "Famiglia", "Rimborso", "Altro",
+  ];
+
+  // Normalizzazione usata anche per salvare e cercare le regole di memoria.
+  const normalize = (text) => String(text).replace(/[\u0000-\u001f\s]+/g, " ").trim().toLowerCase();
+
+  // Sempre da classificare a mano, finché non c'è una nota.
+  const ALWAYS_QUEUE = [/^bizum (transfer|tfr charge)/, /^immediate tfr/, /^ricarica conto/];
+
+  // Regole fisse, nell'ordine: vince la prima che corrisponde.
+  const FIXED = [
+    [/mettere da parte|investimenti|conto investiment|recharge investme/, "Investimenti / Trasferimento"],
+    [/^(ricarica|recharge)\b/, "Trasferimento"],
+    [/o\/s atm use cost|costo ricarica carta/, "Commissioni bancarie"],
+    [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
+    [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
+    [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
+    [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
+  ];
+
+  function classify(description, memory) {
+    const d = normalize(description);
+    if (ALWAYS_QUEUE.some((re) => re.test(d))) return null;
+    for (const [re, category] of FIXED) if (re.test(d)) return category;
+    return memory?.get(d) ?? null;
+  }
+
+  // Nomi vecchi usati nell'Excel, ricondotti alle categorie ufficiali.
+  const LEGACY = { "salute": "Salute / Palestra", "salute/ palestra": "Salute / Palestra", "investimenti": "Investimenti / Trasferimento" };
+
+  // Costruisce la memoria da movimenti già categorizzati [{description, category}].
+  // Una descrizione entra solo se almeno il 90% delle volte ha avuto la stessa categoria.
+  function buildMemory(history) {
+    const counts = new Map();
+    for (const { description, category } of history) {
+      const c = LEGACY[normalize(category ?? "")] ?? category;
+      if (!CATEGORIES.includes(c)) continue;
+      const key = normalize(description);
+      const byCategory = counts.get(key) ?? new Map();
+      byCategory.set(c, (byCategory.get(c) ?? 0) + 1);
+      counts.set(key, byCategory);
+    }
+    const memory = new Map();
+    for (const [key, byCategory] of counts) {
+      const total = [...byCategory.values()].reduce((a, b) => a + b, 0);
+      const [best, n] = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (n / total >= 0.9) memory.set(key, best);
+    }
+    return memory;
+  }
+
+  const alwaysQueue = (description) => ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
+
+  const api = { CATEGORIES, normalize, classify, buildMemory, alwaysQueue };
+  if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Classifier = api;
+})(typeof window !== "undefined" ? window : globalThis);

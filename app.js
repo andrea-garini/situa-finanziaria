@@ -15,7 +15,7 @@ const dayFmt = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short"
 const monthFmt = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric", timeZone: "UTC" });
 
 let db;
-let state = { userId: null, accounts: [], transactions: [], shown: PAGE, editing: null };
+let state = { userId: null, accounts: [], transactions: [], rules: new Map(), shown: PAGE, editing: null, parsed: null };
 
 /* ---------- utilità ---------- */
 
@@ -101,14 +101,27 @@ async function loadAllTransactions() {
 
 async function reload() {
   const userId = state.userId;
-  const [accounts, transactions] = await Promise.all([
+  const [accounts, transactions, rules] = await Promise.all([
     run(db.from("accounts").select("*").order("name")),
     loadAllTransactions(),
+    run(db.from("rules").select("pattern, category")),
   ]);
   if (userId !== state.userId) return; // nel frattempo l'utente è uscito
+  state.rules = new Map(rules.map((r) => [r.pattern, r.category]));
   state.accounts = accounts;
   state.transactions = transactions;
   render();
+}
+
+// Ricorda la scelta manuale: la prossima volta la stessa descrizione viene classificata da sola.
+async function learn(description, category) {
+  if (!category || Classifier.alwaysQueue(description)) return;
+  const pattern = Classifier.normalize(description);
+  if (state.rules.get(pattern) === category) return;
+  try {
+    await run(db.from("rules").upsert({ pattern, category }, { onConflict: "user_id,pattern" }));
+    state.rules.set(pattern, category);
+  } catch { /* la scelta è già salvata sul movimento: la memoria è un di più */ }
 }
 
 async function updateTransaction(id, changes) {
@@ -133,6 +146,9 @@ function renderControls() {
   fillSelect($("f-account"), [["", "Tutti"], ...accounts]);
   fillSelect($("f-category"), [["", "Tutte"], [QUEUE, "Da classificare"], ...CATEGORIES.map((c) => [c, c])]);
   fillSelect($("new-form").elements.account_id, accounts);
+  fillSelect($("import-form").elements.account_id, accounts);
+  $("import-no-accounts").hidden = accounts.length > 0;
+  $("import-form").hidden = accounts.length === 0;
   $("no-accounts").hidden = accounts.length > 0;
   $("new-form").hidden = accounts.length === 0;
 }
@@ -197,7 +213,10 @@ function renderQueue() {
     form.dataset.id = t.id;
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      busy(save, () => updateTransaction(t.id, { category: select.value, note: note.value.trim() || null, status: "manuale" }));
+      busy(save, async () => {
+        await updateTransaction(t.id, { category: select.value, note: note.value.trim() || null, status: "manuale" });
+        await learn(t.description, select.value);
+      });
     });
     return el("li", {}, form);
   }));
@@ -220,6 +239,86 @@ function showTab(name) {
     $("tab-" + button.dataset.tab).hidden = !active;
   }
   showError("");
+}
+
+/* ---------- importazione estratto conto ---------- */
+
+function resetImport() {
+  state.parsed = null;
+  $("import-preview").hidden = true;
+  $("import-go").hidden = true;
+  $("import-message").hidden = true;
+}
+
+function importMessage(text, isError) {
+  const el = $("import-message");
+  el.textContent = text;
+  el.className = isError ? "error" : "muted";
+  el.hidden = !text;
+}
+
+async function readStatement(file) {
+  const pdfjs = await import("./vendor/pdf.min.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", location.href).href;
+  return ImaginParser.parsePdf(pdfjs, new Uint8Array(await file.arrayBuffer()));
+}
+
+async function previewImport(file) {
+  resetImport();
+  if (!file) return;
+  importMessage("Lettura del PDF…", false);
+  try {
+    const result = await readStatement(file);
+    if (result.rows.length === 0) {
+      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin in PDF?", true);
+    }
+    const accountId = $("import-form").elements.account_id.value;
+    const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
+    result.rows.forEach((r) => { r.category = Classifier.classify(r.description, state.rules); });
+    const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
+    const queued = fresh.filter((r) => !r.category).length;
+    const dates = result.rows.map((r) => r.booked_on).sort();
+    state.parsed = { rows: fresh };
+    const lines = [
+      `Conto con IBAN che termina per ${result.iban ? result.iban.slice(-4) : "?"}`,
+      `Periodo: ${dayFmt.format(new Date(dates[0]))} – ${dayFmt.format(new Date(dates.at(-1)))}`,
+      `${result.rows.length} movimenti nel file, ${result.rows.length - fresh.length} già presenti, ${fresh.length} da importare`,
+      `Da importare: ${fresh.length - queued} classificati in automatico, ${queued} in “Da classificare”`,
+      ...result.warnings.map((w) => "Attenzione: " + w),
+    ];
+    $("import-preview").replaceChildren(...lines.map((l) => el("p", { textContent: l })));
+    $("import-preview").hidden = false;
+    $("import-go").hidden = fresh.length === 0;
+    importMessage(fresh.length === 0 ? "Niente da importare: è già tutto presente." : "", false);
+  } catch (error) {
+    importMessage("Impossibile leggere il PDF: " + error.message, true);
+  }
+}
+
+async function runImport() {
+  const rows = state.parsed.rows;
+  const accountId = $("import-form").elements.account_id.value;
+  let inserted = 0;
+  for (let i = 0; i < rows.length; i += 200) {
+    const batch = rows.slice(i, i + 200).map((r) => ({
+      account_id: accountId,
+      booked_on: r.booked_on,
+      description: r.description,
+      amount: r.amount,
+      running_balance: r.running_balance,
+      category: r.category,
+      status: r.category ? "auto" : QUEUE,
+      dedupe_key: r.dedupe_key,
+    }));
+    const done = await run(db.from("transactions")
+      .upsert(batch, { onConflict: "user_id,account_id,dedupe_key", ignoreDuplicates: true }).select("id"));
+    inserted += done.length;
+    importMessage(`Importati ${inserted} di ${rows.length}…`, false);
+  }
+  await reload();
+  $("import-form").reset();
+  resetImport();
+  importMessage(`Fatto: ${inserted} movimenti importati.`, false);
 }
 
 /* ---------- modifica ---------- */
@@ -249,7 +348,8 @@ async function applySession(session) {
   $("login-view").hidden = !!userId;
   $("app-view").hidden = !userId;
   if (userId === state.userId) return;
-  state = { userId, accounts: [], transactions: [], shown: PAGE, editing: null };
+  state = { userId, accounts: [], transactions: [], rules: new Map(), shown: PAGE, editing: null, parsed: null };
+  resetImport();
   // Nessun dato del vecchio utente resta nella pagina.
   for (const form of document.querySelectorAll("form")) form.reset();
   $("queue-list").replaceChildren();
@@ -356,17 +456,26 @@ function bindEvents() {
     });
   });
 
+  $("import-form").elements.file.addEventListener("change", (event) => previewImport(event.target.files[0]));
+  $("import-form").elements.account_id.addEventListener("change", () => previewImport($("import-form").elements.file.files[0]));
+  $("import-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (state.parsed) busy($("import-go"), runImport, (text) => importMessage(text, true));
+  });
+
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
   $("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
     const f = event.target.elements;
     const category = f.category.value || null;
     busy(event.submitter, async () => {
-      await updateTransaction(state.editing.id, {
+      const t = state.editing;
+      await updateTransaction(t.id, {
         category,
         status: category ? "manuale" : QUEUE,
         note: f.note.value.trim() || null,
       });
+      await learn(t.description, category);
       $("edit-dialog").close();
     }, editError);
   });
