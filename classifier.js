@@ -29,7 +29,8 @@
     [/o\/s atm use cost|^costo (ricarica carta|bonifico)|^comm\.? ?prelievo/, "Commissioni bancarie"],
     [/^bonifico .*andrea garini/, "Trasferimento"],
     [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
-    [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
+    [/^estanco 419\b/, "Altro"],
+  [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
     [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
   ];
