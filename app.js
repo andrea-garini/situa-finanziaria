@@ -260,30 +260,40 @@ function importMessage(text, isError) {
 async function readStatement(file) {
   const pdfjs = await import("./vendor/pdf.min.mjs");
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", location.href).href;
-  return ImaginParser.parsePdf(pdfjs, new Uint8Array(await file.arrayBuffer()));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // pdf.js consuma il buffer che riceve: ogni lettura ne usa una copia.
+  const imagin = await ImaginParser.parsePdf(pdfjs, bytes.slice());
+  return imagin.rows.length ? imagin : IntesaParser.parsePdf(pdfjs, bytes.slice());
 }
 
-async function previewImport(file) {
+async function previewImport(file, autoSelect = true) {
   resetImport();
   if (!file) return;
   importMessage("Lettura del PDF…", false);
   try {
     const result = await readStatement(file);
     if (result.rows.length === 0) {
-      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin in PDF?", true);
+      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin o Intesa in PDF?", true);
     }
-    const accountId = $("import-form").elements.account_id.value;
+    // Sceglie da solo il conto che corrisponde alla banca del file.
+    const select = $("import-form").elements.account_id;
+    const match = state.accounts.find((a) => a.name.toLowerCase().includes(result.bank.toLowerCase()));
+    if (match && autoSelect) select.value = match.id;
+    const accountId = select.value;
     const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
-    result.rows.forEach((r) => { r.category = Classifier.classify(r.description, state.rules); });
     const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
+    // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
+    let turn = 0;
+    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, Classifier.isSplit(r.description) ? turn++ : 0); });
     const queued = fresh.filter((r) => !r.category).length;
     const dates = result.rows.map((r) => r.booked_on).sort();
     state.parsed = { rows: fresh };
     const lines = [
-      `Conto con IBAN che termina per ${result.iban ? result.iban.slice(-4) : "?"}`,
+      `Estratto ${result.bank}`,
       `Periodo: ${dayFmt.format(new Date(dates[0]))} – ${dayFmt.format(new Date(dates.at(-1)))}`,
       `${result.rows.length} movimenti nel file, ${result.rows.length - fresh.length} già presenti, ${fresh.length} da importare`,
       `Da importare: ${fresh.length - queued} classificati in automatico, ${queued} in “Da classificare”`,
+      ...(match && select.value === match.id ? [] : [`Attenzione: non trovo un conto con “${result.bank}” nel nome o hai scelto un altro conto, controlla`]),
       ...result.warnings.map((w) => "Attenzione: " + w),
     ];
     $("import-preview").replaceChildren(...lines.map((l) => el("p", { textContent: l })));
@@ -305,7 +315,7 @@ async function runImport() {
       booked_on: r.booked_on,
       description: r.description,
       amount: r.amount,
-      running_balance: r.running_balance,
+      running_balance: r.running_balance ?? null,
       category: r.category,
       status: r.category ? "auto" : QUEUE,
       dedupe_key: r.dedupe_key,
@@ -457,7 +467,7 @@ function bindEvents() {
   });
 
   $("import-form").elements.file.addEventListener("change", (event) => previewImport(event.target.files[0]));
-  $("import-form").elements.account_id.addEventListener("change", () => previewImport($("import-form").elements.file.files[0]));
+  $("import-form").elements.account_id.addEventListener("change", () => previewImport($("import-form").elements.file.files[0], false));
   $("import-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (state.parsed) busy($("import-go"), runImport, (text) => importMessage(text, true));

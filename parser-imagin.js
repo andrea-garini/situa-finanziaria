@@ -68,7 +68,7 @@
       if (seen.has(r.dedupe_key)) warnings.push(`Riga ripetuta identica: ${r.description} ${r.booked_on}`);
       seen.add(r.dedupe_key);
     }
-    return { iban, rows, warnings, chainBreaks };
+    return { bank: "Imagin", iban, rows, warnings, chainBreaks };
   }
 
   async function parsePdf(pdfjs, data) {

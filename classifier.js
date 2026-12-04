@@ -15,22 +15,30 @@
   const normalize = (text) => String(text).replace(/[\u0000-\u001f\s]+/g, " ").trim().toLowerCase();
 
   // Sempre da classificare a mano, finché non c'è una nota.
-  const ALWAYS_QUEUE = [/^bizum (transfer|tfr charge)/, /^immediate tfr/, /^ricarica conto/];
+  const ALWAYS_QUEUE = [/^ricarica conto/];
+
+  // Bizum e bonifici immediati senza nota: per scelta di Andrea (04/12) metà "Ristoranti / Bar" e
+  // metà "Altro", alternando. Non entrano nella memoria.
+  const SPLIT = /^(bizum (transfer|tfr charge)|immediate tfr)/;
+  const SPLIT_CATEGORIES = ["Ristoranti / Bar", "Altro"];
 
   // Regole fisse, nell'ordine: vince la prima che corrisponde.
   const FIXED = [
     [/mettere da parte|investimenti|conto investiment|recharge investme/, "Investimenti / Trasferimento"],
     [/^(ricarica|recharge)\b/, "Trasferimento"],
-    [/o\/s atm use cost|costo ricarica carta/, "Commissioni bancarie"],
+    [/o\/s atm use cost|^costo (ricarica carta|bonifico)|^comm\.? ?prelievo/, "Commissioni bancarie"],
+    [/^bonifico .*andrea garini/, "Trasferimento"],
     [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
     [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
     [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
   ];
 
-  function classify(description, memory) {
+  // `turn` è il numero d'ordine tra i Bizum/IMMEDIATE TFR dello stesso import (serve ad alternare).
+  function classify(description, memory, turn = 0) {
     const d = normalize(description);
     if (ALWAYS_QUEUE.some((re) => re.test(d))) return null;
+    if (SPLIT.test(d)) return SPLIT_CATEGORIES[turn % 2];
     for (const [re, category] of FIXED) if (re.test(d)) return category;
     return memory?.get(d) ?? null;
   }
@@ -39,7 +47,7 @@
   const LEGACY = { "salute": "Salute / Palestra", "salute/ palestra": "Salute / Palestra", "investimenti": "Investimenti / Trasferimento" };
 
   // Costruisce la memoria da movimenti già categorizzati [{description, category}].
-  // Una descrizione entra solo se almeno il 90% delle volte ha avuto la stessa categoria.
+  // Una descrizione entra solo se almeno l'80% delle volte ha avuto la stessa categoria.
   function buildMemory(history) {
     const counts = new Map();
     for (const { description, category } of history) {
@@ -54,13 +62,14 @@
     for (const [key, byCategory] of counts) {
       const total = [...byCategory.values()].reduce((a, b) => a + b, 0);
       const [best, n] = [...byCategory.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (n / total >= 0.9) memory.set(key, best);
+      if (n / total >= 0.8) memory.set(key, best);
     }
     return memory;
   }
 
-  const alwaysQueue = (description) => ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
+  const isSplit = (description) => SPLIT.test(normalize(description));
+  const alwaysQueue = (description) => isSplit(description) || ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
 
-  const api = { CATEGORIES, normalize, classify, buildMemory, alwaysQueue };
+  const api = { CATEGORIES, normalize, classify, buildMemory, alwaysQueue, isSplit };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Classifier = api;
 })(typeof window !== "undefined" ? window : globalThis);
