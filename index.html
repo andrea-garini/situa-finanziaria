@@ -40,6 +40,7 @@
       <button type="button" data-tab="trasferimenti">Trasferimenti <span id="pair-count" class="badge" hidden></span></button>
       <button type="button" data-tab="nuovo">Inserisci</button>
       <button type="button" data-tab="importa">Importa</button>
+      <button type="button" data-tab="saldi">Saldi</button>
       <button type="button" data-tab="conti">Conti</button>
     </nav>
 
@@ -94,14 +95,27 @@
       <section id="tab-importa" hidden>
         <p id="import-no-accounts" class="card" hidden>Prima crea i conti nella scheda “Conti”.</p>
         <form id="import-form" class="card">
-          <h2>Importa estratto conto (PDF)</h2>
-          <p class="muted">Imagin, Intesa, Revolut conto, Revolut risparmi o CaixaBank: la pagina riconosce il tipo di file. Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
-          <label>Conto <select name="account_id" required></select></label>
-          <label>File PDF <input type="file" name="file" accept="application/pdf" required></label>
+          <h2>Importa estratti conto (PDF)</h2>
+          <p class="muted">Scegli uno o più estratti: Imagin, Intesa, Revolut conto, Revolut risparmi o CaixaBank. La pagina riconosce il conto, importa i movimenti nuovi e aggiorna i saldi. I file vengono letti nel tuo browser; ricaricare lo stesso periodo non crea doppioni.</p>
+          <label>File PDF <input type="file" name="files" accept="application/pdf" multiple></label>
           <p id="import-message" role="status" hidden></p>
-          <div id="import-preview" hidden></div>
-          <button type="submit" id="import-go" class="primary" hidden>Importa movimenti</button>
+          <div id="import-report"></div>
+          <button type="button" id="import-force" hidden>Importa comunque i file con avvisi</button>
         </form>
+      </section>
+
+      <section id="tab-saldi" hidden>
+        <p class="muted">Si aggiornano da soli quando importi gli estratti.</p>
+        <div class="card">
+          <h2>Ultimo saldo</h2>
+          <ul id="balance-now" class="balance-now"></ul>
+          <p id="balance-total" class="balance-total"></p>
+        </div>
+        <div class="card">
+          <h2>A fine mese</h2>
+          <div class="table-scroll"><table id="balance-history"></table></div>
+          <p id="balance-note" class="muted" hidden>* manca il saldo di almeno un conto: il totale è parziale.</p>
+        </div>
       </section>
 
       <section id="tab-conti" hidden>
@@ -156,6 +170,7 @@
   <script src="parser-revolut.js"></script>
   <script src="parser-caixa.js"></script>
   <script src="transfers.js"></script>
+  <script src="balances.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

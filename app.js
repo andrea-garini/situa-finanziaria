@@ -15,7 +15,10 @@ const dayFmt = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short"
 const monthFmt = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric", timeZone: "UTC" });
 
 let db;
-let state = { userId: null, accounts: [], transactions: [], rules: new Map(), shown: PAGE, editing: null, parsed: null };
+const emptyState = (userId) => ({
+  userId, accounts: [], transactions: [], balances: [], rules: new Map(), shown: PAGE, editing: null, held: [],
+});
+let state = emptyState(null);
 
 /* ---------- utilità ---------- */
 
@@ -101,15 +104,17 @@ async function loadAllTransactions() {
 
 async function reload() {
   const userId = state.userId;
-  const [accounts, transactions, rules] = await Promise.all([
+  const [accounts, transactions, rules, balances] = await Promise.all([
     run(db.from("accounts").select("*").order("name")),
     loadAllTransactions(),
     run(db.from("rules").select("pattern, category")),
+    run(db.from("balances").select("account_id, month, value").order("month").order("account_id")),
   ]);
   if (userId !== state.userId) return; // nel frattempo l'utente è uscito
   state.rules = new Map(rules.map((r) => [r.pattern, r.category]));
   state.accounts = accounts;
   state.transactions = transactions;
+  state.balances = balances;
   render();
   applyRulesToQueue();
 }
@@ -156,6 +161,7 @@ function render() {
   renderList();
   renderQueue();
   renderTransfers();
+  renderBalances();
   renderAccounts();
 }
 
@@ -166,7 +172,6 @@ function renderControls() {
   fillSelect($("f-account"), [["", "Tutti"], ...accounts]);
   fillSelect($("f-category"), [["", "Tutte"], [QUEUE, "Da classificare"], ...CATEGORIES.map((c) => [c, c])]);
   fillSelect($("new-form").elements.account_id, accounts);
-  fillSelect($("import-form").elements.account_id, accounts);
   $("import-no-accounts").hidden = accounts.length > 0;
   $("import-form").hidden = accounts.length === 0;
   $("no-accounts").hidden = accounts.length > 0;
@@ -318,13 +323,13 @@ function showTab(name) {
   showError("");
 }
 
-/* ---------- importazione estratto conto ---------- */
+/* ---------- importazione estratti conto ---------- */
 
 function resetImport() {
-  state.parsed = null;
-  $("import-preview").hidden = true;
-  $("import-go").hidden = true;
-  $("import-message").hidden = true;
+  state.held = [];
+  $("import-report").replaceChildren();
+  $("import-force").hidden = true;
+  importMessage("", false);
 }
 
 function importMessage(text, isError) {
@@ -349,71 +354,142 @@ async function readStatement(file) {
   return imagin.rows.length ? imagin : IntesaParser.parsePdf(pdfjs, bytes.slice());
 }
 
-async function previewImport(file, autoSelect = true) {
-  resetImport();
-  if (!file) return;
-  importMessage("Lettura del PDF…", false);
-  try {
-    const result = await readStatement(file);
-    if (result.rows.length === 0) {
-      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin, Intesa, Revolut o CaixaBank in PDF?", true);
-    }
-    // Sceglie da solo il conto che corrisponde alla banca del file.
-    const select = $("import-form").elements.account_id;
-    const wanted = result.account ?? result.bank;
-    const match = state.accounts.find((a) => a.name.toLowerCase().includes(wanted.toLowerCase()));
-    if (match && autoSelect) select.value = match.id;
-    const accountId = select.value;
-    const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
-    const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
-    // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
-    // I parser Revolut sanno già classificare i movimenti che si capiscono dalla struttura.
-    fresh.forEach((r) => { r.category = r.category ?? Classifier.classify(r.description, state.rules, 0, r.amount); });
-    const queued = fresh.filter((r) => !r.category).length;
-    const dates = result.rows.map((r) => r.booked_on).sort();
-    state.parsed = { rows: fresh };
-    const lines = [
-      `Estratto ${result.bank}`,
-      `Periodo: ${dayFmt.format(new Date(dates[0]))} – ${dayFmt.format(new Date(dates.at(-1)))}`,
-      `${result.rows.length} movimenti nel file, ${result.rows.length - fresh.length} già presenti, ${fresh.length} da importare`,
-      `Da importare: ${fresh.length - queued} classificati in automatico, ${queued} in “Da classificare”`,
-      ...(result.closingBalance === undefined || result.closingBalance === null ? [] : [`Saldo finale nell'estratto: ${euro.format(result.closingBalance)}`]),
-      ...(match && select.value === match.id ? [] : [`Attenzione: non trovo un conto con “${wanted}” nel nome o hai scelto un altro conto, controlla`]),
-      ...result.warnings.map((w) => "Attenzione: " + w),
-    ];
-    $("import-preview").replaceChildren(...lines.map((l) => el("p", { textContent: l })));
-    $("import-preview").hidden = false;
-    $("import-go").hidden = fresh.length === 0;
-    importMessage(fresh.length === 0 ? "Niente da importare: è già tutto presente." : "", false);
-  } catch (error) {
-    importMessage("Impossibile leggere il PDF: " + error.message, true);
-  }
+function report(title, lines, warnings = []) {
+  $("import-report").append(el("div", { className: "report" },
+    el("strong", { textContent: title }),
+    ...lines.map((l) => el("small", { className: "muted", textContent: l })),
+    ...warnings.map((w) => el("small", { className: "warning", textContent: w }))));
 }
 
-async function runImport() {
-  const rows = state.parsed.rows;
-  const accountId = $("import-form").elements.account_id.value;
-  let inserted = 0;
-  for (let i = 0; i < rows.length; i += 200) {
-    const batch = rows.slice(i, i + 200).map((r) => ({
-      account_id: accountId,
+// Inserisce i movimenti non ancora presenti e restituisce quanti sono.
+async function importRows(statement, account) {
+  const known = new Set(state.transactions.filter((t) => t.account_id === account.id).map((t) => t.dedupe_key));
+  const rows = statement.rows.filter((r) => !known.has(r.dedupe_key)).map((r) => {
+    // I parser Revolut sanno già classificare i movimenti che si capiscono dalla struttura.
+    // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
+    const category = r.category ?? Classifier.classify(r.description, state.rules, 0, r.amount);
+    return {
+      account_id: account.id,
       booked_on: r.booked_on,
       description: r.description,
       amount: r.amount,
       running_balance: r.running_balance ?? null,
-      category: r.category,
-      status: r.category ? "auto" : QUEUE,
+      category,
+      status: category ? "auto" : QUEUE,
       dedupe_key: r.dedupe_key,
-    }));
+    };
+  });
+  let inserted = 0;
+  let queued = 0;
+  for (let i = 0; i < rows.length; i += 200) {
     const done = await run(db.from("transactions")
-      .upsert(batch, { onConflict: "user_id,account_id,dedupe_key", ignoreDuplicates: true }).select("id"));
+      .upsert(rows.slice(i, i + 200), { onConflict: "user_id,account_id,dedupe_key", ignoreDuplicates: true }).select("id, status"));
     inserted += done.length;
-    importMessage(`Importati ${inserted} di ${rows.length}…`, false);
+    queued += done.filter((r) => r.status === QUEUE).length;
   }
+  return { inserted, queued };
+}
+
+// Importa gli estratti letti e poi ricalcola i saldi dei loro conti.
+async function importStatements(items) {
+  if (!items.length) return;
+  for (const { name, statement, account } of items) {
+    importMessage(`Importo ${name}…`, false);
+    const { inserted, queued } = await importRows(statement, account);
+    report(`${account.name} · ${name}`, [
+      inserted ? `${inserted} movimenti nuovi, ${queued} in “Da classificare”` : "Nessun movimento nuovo",
+    ]);
+  }
+  importMessage("Aggiorno i saldi…", false);
   await reload();
-  $("import-form").reset();
+  const dates = items.flatMap((i) => i.statement.rows.map((r) => r.booked_on)).sort();
+  const result = Balances.updates({
+    accounts: state.accounts,
+    transactions: state.transactions,
+    balances: state.balances,
+    accountIds: items.map((i) => i.account.id),
+    through: dates.at(-1),
+    today: today(),
+  });
+  if (result.rows.length) {
+    await run(db.from("balances").upsert(result.rows, { onConflict: "user_id,account_id,month" }));
+    await reload();
+  }
+  const now = Balances.current(state.accounts, state.transactions, state.balances)
+    .filter((c) => items.some((i) => i.account.id === c.account.id) && c.value !== null)
+    .map((c) => `${c.account.name}: ${euro.format(c.value)} al ${dayFmt.format(new Date(c.date))}`);
+  const saved = result.rows.map((r) => `${accountName(r.account_id)}, ${monthFmt.format(new Date(r.month))}: ${euro.format(r.value)}`);
+  const pairs = Transfers.propose(state.transactions, state.accounts).length;
+  report("Saldi aggiornati", [
+    ...now,
+    ...(saved.length ? ["Fine mese salvati:", ...saved] : ["Saldi di fine mese: nessuna modifica"]),
+    ...(pairs ? [`${pairs} coppie da confermare nella scheda “Trasferimenti”`] : []),
+  ], result.warnings);
+  importMessage("Fatto.", false);
+}
+
+async function importFiles(files) {
   resetImport();
-  importMessage(`Fatto: ${inserted} movimenti importati.`, false);
+  if (!files.length) return;
+  const userId = state.userId;
+  const ready = [];
+  for (const file of files) {
+    importMessage(`Lettura di ${file.name}…`, false);
+    try {
+      const statement = await readStatement(file);
+      if (userId !== state.userId) return;
+      // Un estratto Revolut può non avere movimenti: allora ha almeno il saldo finale.
+      const empty = statement.rows.length === 0 && (statement.closingBalance === undefined || statement.closingBalance === null);
+      const account = empty ? null : Balances.accountFor(statement, state.accounts);
+      if (empty) report(file.name, [], ["Non ho trovato movimenti: è un estratto Imagin, Intesa, Revolut o CaixaBank in PDF?"]);
+      else if (!account) report(file.name, [], [`Non trovo il conto per un estratto ${statement.bank}: controlla la scheda “Conti”.`]);
+      // Un file letto con dubbi non si importa da solo.
+      else if (statement.warnings.length) {
+        state.held.push({ name: file.name, statement, account });
+        report(`${account.name} · ${file.name}`, ["Non importato: la lettura ha dato avvisi."], statement.warnings);
+      } else ready.push({ name: file.name, statement, account });
+    } catch (error) {
+      report(file.name, [], ["Impossibile leggere il PDF: " + error.message]);
+    }
+  }
+  $("import-force").hidden = state.held.length === 0;
+  importMessage("", false);
+  await importStatements(ready);
+}
+
+// Blocca la scelta dei file finché l'import non è finito.
+async function runImport(action) {
+  const input = $("import-form").elements.files;
+  input.disabled = true;
+  await busy($("import-force"), action, (text) => importMessage(text, true));
+  input.disabled = false;
+  input.value = "";
+}
+
+/* ---------- saldi ---------- */
+
+function renderBalances() {
+  const now = Balances.current(state.accounts, state.transactions, state.balances);
+  $("balance-now").replaceChildren(...now.map((c) => el("li", {},
+    el("div", { className: "tx-text" },
+      el("span", { textContent: c.account.name }),
+      el("small", { className: "muted", textContent: c.date ? `al ${dayFmt.format(new Date(c.date))}` : "nessun estratto" }),
+      c.gap ? el("small", { className: "warning", textContent: "Manca un periodo: carica l'estratto che lo copre." }) : null),
+    el("span", { className: "amount", textContent: c.value === null ? "—" : euro.format(c.value) }))));
+  const total = now.reduce((s, c) => s + Math.round((c.value ?? 0) * 100), 0) / 100;
+  const label = now.some((c) => c.value === null) ? "Patrimonio (parziale)" : "Patrimonio";
+  $("balance-total").textContent = now.some((c) => c.value !== null) ? `${label}: ${euro.format(total)}` : "";
+
+  const tracked = state.accounts.filter((a) => Balances.roleOf(a.name));
+  const rows = Balances.history(state.accounts, state.balances);
+  const cell = (tag, textContent) => el(tag, { textContent });
+  $("balance-history").replaceChildren(
+    el("thead", {}, el("tr", {}, cell("th", "Mese"), cell("th", "Patrimonio"), ...tracked.map((a) => cell("th", a.name)))),
+    el("tbody", {}, ...rows.map((r) => el("tr", {},
+      cell("th", monthFmt.format(new Date(r.month))),
+      cell("td", euro.format(r.total) + (r.complete ? "" : " *")),
+      ...r.values.map((v) => cell("td", v === null ? "—" : euro.format(v)))))));
+  $("balance-note").hidden = rows.every((r) => r.complete);
 }
 
 /* ---------- modifica ---------- */
@@ -448,7 +524,7 @@ async function applySession(session) {
   $("login-view").hidden = !!userId;
   $("app-view").hidden = !userId;
   if (userId === state.userId) return;
-  state = { userId, accounts: [], transactions: [], rules: new Map(), shown: PAGE, editing: null, parsed: null };
+  state = emptyState(userId);
   resetImport();
   // Nessun dato del vecchio utente resta nella pagina.
   for (const form of document.querySelectorAll("form")) form.reset();
@@ -558,12 +634,17 @@ function bindEvents() {
     });
   });
 
-  $("import-form").elements.file.addEventListener("change", (event) => previewImport(event.target.files[0]));
-  $("import-form").elements.account_id.addEventListener("change", () => previewImport($("import-form").elements.file.files[0], false));
-  $("import-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    if (state.parsed) busy($("import-go"), runImport, (text) => importMessage(text, true));
+  $("import-form").addEventListener("submit", (event) => event.preventDefault());
+  $("import-form").elements.files.addEventListener("change", (event) => {
+    const files = [...event.target.files];
+    runImport(() => importFiles(files));
   });
+  $("import-force").addEventListener("click", () => runImport(async () => {
+    const items = state.held;
+    state.held = [];
+    await importStatements(items);
+    $("import-force").hidden = true;
+  }));
 
   $("pair-all").addEventListener("click", (event) => confirmAllSure(event.currentTarget));
   $("edit-unpair").addEventListener("click", (event) => {
