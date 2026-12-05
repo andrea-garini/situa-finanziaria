@@ -43,14 +43,31 @@
     [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
     [/^salary transfer\b/, "Stipendio"],
     [/^estanco 419\b/, "Altro"],
+    // Intesa (decisioni di Andrea, 05/12): PayPal, Iliad, Amazon, rimborsi, famiglia.
+    [/paypal.*paga in 3 rate/, "Viaggi / Trasporti"],
+    [/^addebito diretto .*paypal.*mandato/, "Abbonamenti"],
+    [/^addebito diretto .*iliad.*mandato|^iliad italia/, "Spese Casa / Bollette"], // come le altre ricariche Iliad dell'Excel
+    [/^amazon prime\*/, "Abbonamenti"],
+    [/^(www\.)?amazon\.?\*/, "Shopping"],
+    [/^bonifico istantaneo disposto da paypal/, "Rimborso"],
+    [/alfeogarini paolo/, "Famiglia"],
+    [/sammelkartenmarkt/, "Altro"],
+    [/^tmb sl\b/, "Viaggi / Trasporti"],
   [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
     [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
   ];
 
   // `turn` è il numero d'ordine tra i Bizum/IMMEDIATE TFR dello stesso import (serve ad alternare).
-  function classify(description, memory, turn = 0) {
+  // Casi che dipendono dall'importo: la stessa descrizione ha categorie diverse (rate della bici, ecc.).
+  const BY_AMOUNT = [
+    [/^addebito diretto .*paypal.*mandato/, -213, "Viaggi / Trasporti"],
+    [/^addebito diretto .*paypal.*mandato/, -53.23, "Altro"],
+  ];
+
+  function classify(description, memory, turn = 0, amount = null) {
     const d = normalize(description);
+    if (amount !== null) for (const [re, value, category] of BY_AMOUNT) if (re.test(d) && Math.abs(Number(amount) - value) < 0.005) return category;
     if (ALWAYS_QUEUE.some((re) => re.test(d))) return null;
     if (SPLIT.test(d)) return SPLIT_CATEGORIES[turn % 2];
     for (const [re, category] of FIXED) if (re.test(d)) return category;

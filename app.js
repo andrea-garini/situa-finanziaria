@@ -130,7 +130,7 @@ async function applyRulesToQueue() {
   const byCategory = new Map();
   for (const t of state.transactions) {
     if (t.status !== QUEUE || Classifier.alwaysQueue(t.description)) continue;
-    const category = Classifier.classify(t.description, state.rules);
+    const category = Classifier.classify(t.description, state.rules, 0, t.amount);
     if (!category) continue;
     byCategory.set(category, [...(byCategory.get(category) ?? []), t.id]);
   }
@@ -304,7 +304,7 @@ async function previewImport(file, autoSelect = true) {
     const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
     // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
     let turn = 0;
-    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, Classifier.isSplit(r.description) ? turn++ : 0); });
+    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, Classifier.isSplit(r.description) ? turn++ : 0, r.amount); });
     const queued = fresh.filter((r) => !r.category).length;
     const dates = result.rows.map((r) => r.booked_on).sort();
     state.parsed = { rows: fresh };
