@@ -342,6 +342,9 @@ async function readStatement(file) {
   // pdf.js consuma il buffer che riceve: ogni lettura ne usa una copia.
   const revolut = await RevolutParser.parsePdf(pdfjs, bytes.slice());
   if (revolut) return revolut;
+  // Prima di Imagin: le righe in uscita di CaixaBank hanno lo stesso formato.
+  const caixa = await CaixaParser.parsePdf(pdfjs, bytes.slice(), ImaginParser.itemsToLines);
+  if (caixa) return caixa;
   const imagin = await ImaginParser.parsePdf(pdfjs, bytes.slice());
   return imagin.rows.length ? imagin : IntesaParser.parsePdf(pdfjs, bytes.slice());
 }
@@ -353,11 +356,12 @@ async function previewImport(file, autoSelect = true) {
   try {
     const result = await readStatement(file);
     if (result.rows.length === 0) {
-      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin, Intesa o Revolut in PDF?", true);
+      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin, Intesa, Revolut o CaixaBank in PDF?", true);
     }
     // Sceglie da solo il conto che corrisponde alla banca del file.
     const select = $("import-form").elements.account_id;
-    const match = state.accounts.find((a) => a.name.toLowerCase().includes(result.bank.toLowerCase()));
+    const wanted = result.account ?? result.bank;
+    const match = state.accounts.find((a) => a.name.toLowerCase().includes(wanted.toLowerCase()));
     if (match && autoSelect) select.value = match.id;
     const accountId = select.value;
     const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
@@ -374,7 +378,7 @@ async function previewImport(file, autoSelect = true) {
       `${result.rows.length} movimenti nel file, ${result.rows.length - fresh.length} già presenti, ${fresh.length} da importare`,
       `Da importare: ${fresh.length - queued} classificati in automatico, ${queued} in “Da classificare”`,
       ...(result.closingBalance === undefined || result.closingBalance === null ? [] : [`Saldo finale nell'estratto: ${euro.format(result.closingBalance)}`]),
-      ...(match && select.value === match.id ? [] : [`Attenzione: non trovo un conto con “${result.bank}” nel nome o hai scelto un altro conto, controlla`]),
+      ...(match && select.value === match.id ? [] : [`Attenzione: non trovo un conto con “${wanted}” nel nome o hai scelto un altro conto, controlla`]),
       ...result.warnings.map((w) => "Attenzione: " + w),
     ];
     $("import-preview").replaceChildren(...lines.map((l) => el("p", { textContent: l })));

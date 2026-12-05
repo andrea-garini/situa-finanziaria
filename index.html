@@ -95,7 +95,7 @@
         <p id="import-no-accounts" class="card" hidden>Prima crea i conti nella scheda “Conti”.</p>
         <form id="import-form" class="card">
           <h2>Importa estratto conto (PDF)</h2>
-          <p class="muted">Imagin, Intesa, Revolut conto o Revolut risparmi: la pagina riconosce il tipo di file. Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
+          <p class="muted">Imagin, Intesa, Revolut conto, Revolut risparmi o CaixaBank: la pagina riconosce il tipo di file. Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
           <label>Conto <select name="account_id" required></select></label>
           <label>File PDF <input type="file" name="file" accept="application/pdf" required></label>
           <p id="import-message" role="status" hidden></p>
@@ -154,6 +154,7 @@
   <script src="parser-imagin.js"></script>
   <script src="parser-intesa.js"></script>
   <script src="parser-revolut.js"></script>
+  <script src="parser-caixa.js"></script>
   <script src="transfers.js"></script>
   <script src="app.js"></script>
 </body>
