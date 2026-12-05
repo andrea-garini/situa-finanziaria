@@ -278,8 +278,9 @@ function importMessage(text, isError) {
 }
 
 async function readStatement(file) {
+  await import("./vendor/polyfill-stream.mjs");
   const pdfjs = await import("./vendor/pdf.min.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.min.mjs", location.href).href;
+  pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.wrapper.mjs", location.href).href;
   const bytes = new Uint8Array(await file.arrayBuffer());
   // pdf.js consuma il buffer che riceve: ogni lettura ne usa una copia.
   const imagin = await ImaginParser.parsePdf(pdfjs, bytes.slice());
