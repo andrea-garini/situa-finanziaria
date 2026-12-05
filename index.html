@@ -36,6 +36,7 @@
 
     <nav>
       <button type="button" data-tab="movimenti" class="active">Movimenti</button>
+      <button type="button" data-tab="grafici">Grafici</button>
       <button type="button" data-tab="coda">Da classificare <span id="queue-count" class="badge" hidden></span></button>
       <button type="button" data-tab="trasferimenti">Trasferimenti <span id="pair-count" class="badge" hidden></span></button>
       <button type="button" data-tab="nuovo">Inserisci</button>
@@ -57,6 +58,23 @@
         <p id="list-summary" class="muted"></p>
         <ul id="tx-list" class="list"></ul>
         <button id="more" type="button" class="wide" hidden>Mostra altri</button>
+      </section>
+
+      <section id="tab-grafici" hidden>
+        <div class="filters">
+          <label>Periodo <select id="g-period"></select></label>
+          <label>Conto <select id="g-account"></select></label>
+          <label>Categoria <select id="g-category"></select></label>
+        </div>
+        <p id="g-empty" class="muted">Nessun movimento.</p>
+        <div id="g-body">
+          <p id="g-queued" class="warning" hidden></p>
+          <p id="g-account-note" class="muted small" hidden>Con un solo conto, entrate, spese e risparmio contano i suoi movimenti: non corrispondono alla variazione del saldo.</p>
+          <div class="card viz"><h2>Patrimonio</h2><div id="g-wealth"></div></div>
+          <div class="card viz"><h2>Spese per mese</h2><div id="g-spending"></div></div>
+          <div class="card viz"><h2>Entrate e risparmio</h2><div id="g-savings"></div></div>
+          <div class="card viz"><h2 id="g-house-title">Affitto e bollette</h2><div id="g-house"></div></div>
+        </div>
       </section>
 
       <section id="tab-coda" hidden>
@@ -147,6 +165,7 @@
       <h2>Modifica movimento</h2>
       <p id="edit-info" class="muted"></p>
       <label>Categoria <select name="category"></select></label>
+      <label id="edit-refund" hidden>Rimborsa la categoria <select name="refund_category"></select></label>
       <label>Nota <input name="note" maxlength="500"></label>
       <div id="edit-transfer" hidden>
         <p id="edit-transfer-info" class="muted"></p>
@@ -171,6 +190,8 @@
   <script src="parser-caixa.js"></script>
   <script src="transfers.js"></script>
   <script src="balances.js"></script>
+  <script src="charts.js"></script>
+  <script src="charts-view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

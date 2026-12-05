@@ -8,6 +8,7 @@ App web statica di finanza personale: HTML e JavaScript, database e login su Sup
 - Coda "Da classificare"
 - Inserimento manuale dei movimenti
 - Gestione dei conti
+- Scheda “Grafici”: patrimonio, spese per categoria, entrate e risparmio, affitto e bollette dell'anno (`charts.js`)
 - Importazione di uno o più estratti conto insieme (PDF: Imagin, Intesa, Revolut conto, Revolut risparmi, CaixaBank), letti nel browser con pdf.js (cartella `vendor/`)
 - Classificazione automatica con regole fisse e memoria delle scelte manuali
 - Saldi aggiornati in automatico a ogni import e scheda “Saldi” di sola lettura (`balances.js`)

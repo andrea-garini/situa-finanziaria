@@ -163,6 +163,7 @@ function render() {
   renderTransfers();
   renderBalances();
   renderAccounts();
+  renderCharts();
 }
 
 function renderControls() {
@@ -321,6 +322,7 @@ function showTab(name) {
     $("tab-" + button.dataset.tab).hidden = !active;
   }
   showError("");
+  renderCharts();
 }
 
 /* ---------- importazione estratti conto ---------- */
@@ -500,6 +502,12 @@ function openEdit(t) {
   $("edit-info").textContent = `${dayFmt.format(new Date(t.booked_on))} · ${t.description} · ${euro.format(Number(t.amount))}`;
   fillSelect(form.elements.category, categoryOptions("Da classificare"), isQueued(t) ? "" : t.category ?? "");
   form.elements.note.value = t.note ?? "";
+  const automatic = Charts.refundCategory({ ...t, refund_category: null });
+  fillSelect(form.elements.refund_category, [
+    ["", `Automatica (${automatic})`], [Charts.UNASSIGNED, Charts.UNASSIGNED],
+    ...CATEGORIES.filter((c) => !Charts.NOT_SPENDING.includes(c)).map((c) => [c, c]),
+  ], t.refund_category ?? "");
+  $("edit-refund").hidden = form.elements.category.value !== "Rimborso";
   const other = t.transfer_id && state.transactions.find((x) => x.transfer_id === t.transfer_id && x.id !== t.id);
   $("edit-transfer").hidden = !t.transfer_id;
   $("edit-transfer-info").textContent = other
@@ -655,6 +663,11 @@ function bindEvents() {
     }, editError);
   });
 
+  $("edit-form").elements.category.addEventListener("input", (event) => {
+    $("edit-refund").hidden = event.target.value !== "Rimborso";
+  });
+  bindCharts();
+
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
   $("edit-form").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -666,6 +679,7 @@ function bindEvents() {
         category,
         status: category ? "manuale" : QUEUE,
         note: f.note.value.trim() || null,
+        refund_category: category === "Rimborso" ? f.refund_category.value || null : null,
       });
       await learn(t.description, category);
       await applyRulesToQueue();
