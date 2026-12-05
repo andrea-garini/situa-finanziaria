@@ -155,6 +155,7 @@ function render() {
   renderControls();
   renderList();
   renderQueue();
+  renderTransfers();
   renderAccounts();
 }
 
@@ -202,7 +203,7 @@ function renderList() {
   $("tx-list").replaceChildren(...rows.slice(0, state.shown).map((t) => {
     const button = el("button", { type: "button", className: "tx" },
       txHead(t),
-      el("span", { className: isQueued(t) ? "tag pending" : "tag", textContent: isQueued(t) ? "Da classificare" : t.category ?? "—" }));
+      el("span", { className: isQueued(t) ? "tag pending" : "tag", textContent: (isQueued(t) ? "Da classificare" : t.category ?? "—") + (t.transfer_id ? " · ⇄ collegato" : "") }));
     button.addEventListener("click", () => openEdit(t));
     return el("li", {}, button);
   }));
@@ -240,6 +241,62 @@ function renderQueue() {
     });
     return el("li", {}, form);
   }));
+}
+
+/* ---------- trasferimenti tra conti ---------- */
+
+function replaceRows(rows) {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  state.transactions = state.transactions.map((t) => byId.get(t.id) ?? t);
+}
+
+async function callTransfer(name, args) {
+  const rows = await run(db.rpc(name, args));
+  replaceRows(rows);
+}
+
+const confirmPair = (p) => callTransfer("confirm_transfer", { a: p.out.id, b: p.into.id });
+
+function renderTransfers() {
+  const pairs = Transfers.propose(state.transactions, state.accounts);
+  const sure = pairs.filter((p) => p.warnings.length === 0);
+  const linked = new Set(state.transactions.map((t) => t.transfer_id).filter(Boolean)).size;
+  $("pair-count").textContent = pairs.length;
+  $("pair-count").hidden = pairs.length === 0;
+  $("pair-summary").textContent = `${pairs.length} coppie da confermare · ${linked} già collegate`;
+  $("pair-all").textContent = `Conferma le ${sure.length} coppie senza avvisi`;
+  $("pair-all").hidden = sure.length < 2;
+
+  $("pair-list").replaceChildren(...pairs.map((p) => {
+    const yes = el("button", { type: "button", className: "primary", textContent: "Conferma" });
+    const no = el("button", { type: "button", textContent: "Non è un trasferimento" });
+    yes.addEventListener("click", () => busy(yes, async () => { await confirmPair(p); render(); }));
+    no.addEventListener("click", () => busy(no, async () => {
+      await callTransfer("reject_transfer", { a: p.out.id, b: p.into.id });
+      render();
+    }));
+    const gap = p.days === 0 ? "Stesso giorno" : Math.abs(p.days) === 1 ? "1 giorno di distanza" : `${Math.abs(p.days)} giorni di distanza`;
+    return el("li", { className: "card pair" },
+      txHead(p.out), txHead(p.into),
+      el("small", { className: "muted", textContent: gap }),
+      ...p.warnings.map((w) => el("small", { className: "warning", textContent: w })),
+      el("div", { className: "actions" }, yes, no));
+  }));
+}
+
+async function confirmAllSure(button) {
+  const sure = Transfers.propose(state.transactions, state.accounts).filter((p) => p.warnings.length === 0);
+  if (!confirm(`Collegare ${sure.length} coppie senza avvisi? Si possono scollegare una per una.`)) return;
+  await busy(button, async () => {
+    try {
+      for (const p of sure) {
+        button.textContent = `Collego… ${sure.indexOf(p) + 1} di ${sure.length}`;
+        await confirmPair(p);
+      }
+    } finally {
+      render();
+    }
+  });
 }
 
 function renderAccounts() {
@@ -359,6 +416,11 @@ function openEdit(t) {
   $("edit-info").textContent = `${dayFmt.format(new Date(t.booked_on))} · ${t.description} · ${euro.format(Number(t.amount))}`;
   fillSelect(form.elements.category, categoryOptions("Da classificare"), isQueued(t) ? "" : t.category ?? "");
   form.elements.note.value = t.note ?? "";
+  const other = t.transfer_id && state.transactions.find((x) => x.transfer_id === t.transfer_id && x.id !== t.id);
+  $("edit-transfer").hidden = !t.transfer_id;
+  $("edit-transfer-info").textContent = other
+    ? `Collegato a: ${dayFmt.format(new Date(other.booked_on))} · ${accountName(other.account_id)} · ${other.description}`
+    : "Collegato a un movimento che non c'è più.";
   // Si possono eliminare solo i movimenti inseriti a mano.
   $("edit-delete").hidden = !t.dedupe_key.startsWith("manual:");
   editError("");
@@ -383,6 +445,7 @@ async function applySession(session) {
   // Nessun dato del vecchio utente resta nella pagina.
   for (const form of document.querySelectorAll("form")) form.reset();
   $("queue-list").replaceChildren();
+  $("pair-list").replaceChildren();
   if ($("edit-dialog").open) $("edit-dialog").close();
   $("new-form").elements.booked_on.value = today();
   showTab("movimenti");
@@ -480,7 +543,8 @@ function bindEvents() {
       await run(db.from("accounts").insert([
         { name: "Imagin", kind: "corrente" },
         { name: "Intesa San Paolo", kind: "corrente" },
-        { name: "Revolut", kind: "investimenti" },
+        { name: "Revolut conto", kind: "corrente" },
+        { name: "Revolut investimenti", kind: "investimenti" },
       ]));
       await reload();
     });
@@ -491,6 +555,15 @@ function bindEvents() {
   $("import-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (state.parsed) busy($("import-go"), runImport, (text) => importMessage(text, true));
+  });
+
+  $("pair-all").addEventListener("click", (event) => confirmAllSure(event.currentTarget));
+  $("edit-unpair").addEventListener("click", (event) => {
+    busy(event.target, async () => {
+      await callTransfer("unpair_transfer", { row_id: state.editing.id });
+      render();
+      $("edit-dialog").close();
+    }, editError);
   });
 
   $("edit-cancel").addEventListener("click", () => $("edit-dialog").close());
@@ -514,6 +587,7 @@ function bindEvents() {
     const t = state.editing;
     if (!confirm(`Eliminare definitivamente “${t.description}”?`)) return;
     busy(event.target, async () => {
+      if (t.transfer_id) await callTransfer("unpair_transfer", { row_id: t.id });
       await run(db.from("transactions").delete().eq("id", t.id));
       state.transactions = state.transactions.filter((x) => x.id !== t.id);
       render();

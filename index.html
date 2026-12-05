@@ -37,6 +37,7 @@
     <nav>
       <button type="button" data-tab="movimenti" class="active">Movimenti</button>
       <button type="button" data-tab="coda">Da classificare <span id="queue-count" class="badge" hidden></span></button>
+      <button type="button" data-tab="trasferimenti">Trasferimenti <span id="pair-count" class="badge" hidden></span></button>
       <button type="button" data-tab="nuovo">Inserisci</button>
       <button type="button" data-tab="importa">Importa</button>
       <button type="button" data-tab="conti">Conti</button>
@@ -60,6 +61,13 @@
       <section id="tab-coda" hidden>
         <p class="muted">Assegna una categoria e salva. La nota è facoltativa.</p>
         <ul id="queue-list" class="list"></ul>
+      </section>
+
+      <section id="tab-trasferimenti" hidden>
+        <p class="muted">Coppie tra conti diversi: stesso importo con segno opposto, al massimo 3 giorni di distanza. Confermando, i due movimenti vengono collegati e contano come trasferimento. Bizum, IMMEDIATE TFR, contanti e commissioni non vengono abbinati.</p>
+        <p id="pair-summary" class="muted"></p>
+        <button id="pair-all" type="button" class="wide primary" hidden></button>
+        <ul id="pair-list" class="list"></ul>
       </section>
 
       <section id="tab-nuovo" hidden>
@@ -99,8 +107,8 @@
       <section id="tab-conti" hidden>
         <ul id="account-list" class="list"></ul>
         <div id="quick-accounts" class="card" hidden>
-          <p>Nessun conto ancora. Puoi creare i tre principali in un colpo solo.</p>
-          <button id="create-defaults" type="button" class="primary">Crea Imagin, Intesa San Paolo e Revolut</button>
+          <p>Nessun conto ancora. Puoi creare i quattro principali in un colpo solo.</p>
+          <button id="create-defaults" type="button" class="primary">Crea Imagin, Intesa, Revolut conto e Revolut investimenti</button>
         </div>
         <form id="account-form" class="card">
           <h2>Nuovo conto</h2>
@@ -126,6 +134,10 @@
       <p id="edit-info" class="muted"></p>
       <label>Categoria <select name="category"></select></label>
       <label>Nota <input name="note" maxlength="500"></label>
+      <div id="edit-transfer" hidden>
+        <p id="edit-transfer-info" class="muted"></p>
+        <button type="button" id="edit-unpair">Scollega trasferimento</button>
+      </div>
       <p id="edit-error" class="error" role="alert" hidden></p>
       <div class="actions">
         <button type="button" id="edit-delete" class="danger" hidden>Elimina</button>
@@ -141,6 +153,7 @@
   <script src="classifier.js"></script>
   <script src="parser-imagin.js"></script>
   <script src="parser-intesa.js"></script>
+  <script src="transfers.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

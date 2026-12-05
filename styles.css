@@ -58,6 +58,11 @@ form.card, #quick-accounts { display: grid; gap: 12px; margin: 0 0 12px; }
 .queue-controls { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; }
 @media (max-width: 560px) { .queue-controls { grid-template-columns: 1fr; } }
 
+.pair { display: grid; gap: 8px; }
+.warning { color: var(--pending); }
+#pair-all { margin: 0 0 12px; }
+#edit-transfer { display: grid; gap: 8px; }
+
 .segmented { display: flex; gap: 8px; border: 0; padding: 0; margin: 0; }
 .segmented legend { font-size: .875rem; color: var(--muted); margin-bottom: 4px; padding: 0; }
 .segmented label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; min-height: 42px; color: var(--text); }
