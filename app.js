@@ -303,8 +303,7 @@ async function previewImport(file, autoSelect = true) {
     const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
     const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
     // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
-    let turn = 0;
-    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, Classifier.isSplit(r.description) ? turn++ : 0, r.amount); });
+    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, 0, r.amount); });
     const queued = fresh.filter((r) => !r.category).length;
     const dates = result.rows.map((r) => r.booked_on).sort();
     state.parsed = { rows: fresh };

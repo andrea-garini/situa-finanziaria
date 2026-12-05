@@ -26,13 +26,8 @@
     return s.length >= 4 ? s : n;
   }
 
-  // Sempre da classificare a mano, finché non c'è una nota.
-  const ALWAYS_QUEUE = [/^ricarica conto/];
-
-  // Bizum e bonifici immediati senza nota: per scelta di Andrea (04/12) metà "Ristoranti / Bar" e
-  // metà "Altro", alternando. Non entrano nella memoria.
-  const SPLIT = /^(bizum (transfer|tfr charge)|immediate tfr)/;
-  const SPLIT_CATEGORIES = ["Ristoranti / Bar", "Altro"];
+  // Sempre da classificare a mano (Bizum e bonifici immediati: la categoria dipende dalla persona e dalla nota), finché non c'è una nota.
+  const ALWAYS_QUEUE = [/^ricarica conto/, /^(bizum (transfer|tfr charge)|immediate tfr)/];
 
   // Regole fisse, nell'ordine: vince la prima che corrisponde.
   const FIXED = [
@@ -60,7 +55,6 @@
     [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
   ];
 
-  // `turn` è il numero d'ordine tra i Bizum/IMMEDIATE TFR dello stesso import (serve ad alternare).
   // Casi che dipendono dall'importo: la stessa descrizione ha categorie diverse (rate della bici, ecc.).
   const BY_AMOUNT = [
     [/^addebito diretto .*paypal.*mandato/, -213, "Viaggi / Trasporti"],
@@ -69,11 +63,10 @@
     [/^addebito diretto .*paypal.*mandato/, -47.99, "Viaggi / Trasporti"],
   ];
 
-  function classify(description, memory, turn = 0, amount = null) {
+  function classify(description, memory, _unused = 0, amount = null) {
     const d = normalize(description);
     if (amount !== null) for (const [re, value, category] of BY_AMOUNT) if (re.test(d) && Math.abs(Number(amount) - value) < 0.005) return category;
     if (ALWAYS_QUEUE.some((re) => re.test(d))) return null;
-    if (SPLIT.test(d)) return SPLIT_CATEGORIES[turn % 2];
     for (const [re, category] of FIXED) if (re.test(d)) return category;
     if (!memory) return null;
     const exact = memory.get(d) ?? memory.get(stem(d));
@@ -123,9 +116,8 @@
     return memory;
   }
 
-  const isSplit = (description) => SPLIT.test(normalize(description));
-  const alwaysQueue = (description) => isSplit(description) || ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
+  const alwaysQueue = (description) => ALWAYS_QUEUE.some((re) => re.test(normalize(description)));
 
-  const api = { CATEGORIES, normalize, stem, classify, buildMemory, alwaysQueue, isSplit };
+  const api = { CATEGORIES, normalize, stem, classify, buildMemory, alwaysQueue };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Classifier = api;
 })(typeof window !== "undefined" ? window : globalThis);
