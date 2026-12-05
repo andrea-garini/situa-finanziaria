@@ -38,7 +38,7 @@
     [/^(cash from dispenser|servired|caj\.? ?la caixa|prelievo)/, "Contanti"],
     [/^salary transfer\b/, "Stipendio"],
     [/^estanco 419\b/, "Altro"],
-    [/^(renta|affitto|rent)\b/, "Spese Casa / Bollette"], // affitto (decisione 05/12)
+    [/^(renta|affitto|rent(?! a car))\b/, "Spese Casa / Bollette"], // affitto (decisione 05/12)
     // Intesa (decisioni di Andrea, 05/12): PayPal, Iliad, Amazon, rimborsi, famiglia.
     [/paypal.*paga in 3 rate/, "Viaggi / Trasporti"],
     [/^addebito diretto .*paypal.*mandato/, "Abbonamenti"],
