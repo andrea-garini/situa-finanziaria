@@ -53,6 +53,7 @@
     [/^bonifico istantaneo disposto da paypal/, "Rimborso"],
     [/alfeogarini paolo/, "Famiglia"],
     [/sammelkartenmarkt/, "Altro"],
+    [/^accredito bonifico instant/, "Trasferimento"], // soldi inviati da Imagin a Intesa (es. +205 € del 16/09)
     [/^tmb sl\b/, "Viaggi / Trasporti"],
   [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
