@@ -65,6 +65,8 @@
   const BY_AMOUNT = [
     [/^addebito diretto .*paypal.*mandato/, -213, "Viaggi / Trasporti"],
     [/^addebito diretto .*paypal.*mandato/, -53.23, "Altro"],
+    [/^addebito diretto .*paypal.*mandato/, -93.99, "Viaggi / Trasporti"], // volo del 29-31/03, pagato da Intesa
+    [/^addebito diretto .*paypal.*mandato/, -47.99, "Viaggi / Trasporti"],
   ];
 
   function classify(description, memory, turn = 0, amount = null) {
