@@ -46,7 +46,8 @@
     // Intesa (decisioni di Andrea, 05/12): PayPal, Iliad, Amazon, rimborsi, famiglia.
     [/paypal.*paga in 3 rate/, "Viaggi / Trasporti"],
     [/^addebito diretto .*paypal.*mandato/, "Abbonamenti"],
-    [/^addebito diretto .*iliad.*mandato|^iliad italia/, "Spese Casa / Bollette"], // come le altre ricariche Iliad dell'Excel
+    [/^addebito diretto .*iliad.*mandato|^iliad italia/, "Abbonamenti"],
+    [/^bonifico istantaneo disposto da effepi sas/, "Famiglia"], // regalo dei zii
     [/^amazon prime\*/, "Abbonamenti"],
     [/^(www\.)?amazon\.?\*/, "Shopping"],
     [/^bonifico istantaneo disposto da paypal/, "Rimborso"],
