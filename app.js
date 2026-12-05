@@ -340,6 +340,8 @@ async function readStatement(file) {
   pdfjs.GlobalWorkerOptions.workerSrc = new URL("./vendor/pdf.worker.wrapper.mjs", location.href).href;
   const bytes = new Uint8Array(await file.arrayBuffer());
   // pdf.js consuma il buffer che riceve: ogni lettura ne usa una copia.
+  const revolut = await RevolutParser.parsePdf(pdfjs, bytes.slice());
+  if (revolut) return revolut;
   const imagin = await ImaginParser.parsePdf(pdfjs, bytes.slice());
   return imagin.rows.length ? imagin : IntesaParser.parsePdf(pdfjs, bytes.slice());
 }
@@ -351,7 +353,7 @@ async function previewImport(file, autoSelect = true) {
   try {
     const result = await readStatement(file);
     if (result.rows.length === 0) {
-      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin o Intesa in PDF?", true);
+      return importMessage("Non ho trovato movimenti in questo file. È un estratto Imagin, Intesa o Revolut in PDF?", true);
     }
     // Sceglie da solo il conto che corrisponde alla banca del file.
     const select = $("import-form").elements.account_id;
@@ -361,7 +363,8 @@ async function previewImport(file, autoSelect = true) {
     const known = new Set(state.transactions.filter((t) => t.account_id === accountId).map((t) => t.dedupe_key));
     const fresh = result.rows.filter((r) => !known.has(r.dedupe_key));
     // Bizum e IMMEDIATE TFR si alternano tra due categorie: il numero d'ordine parte da zero a ogni import.
-    fresh.forEach((r) => { r.category = Classifier.classify(r.description, state.rules, 0, r.amount); });
+    // I parser Revolut sanno già classificare i movimenti che si capiscono dalla struttura.
+    fresh.forEach((r) => { r.category = r.category ?? Classifier.classify(r.description, state.rules, 0, r.amount); });
     const queued = fresh.filter((r) => !r.category).length;
     const dates = result.rows.map((r) => r.booked_on).sort();
     state.parsed = { rows: fresh };
@@ -370,6 +373,7 @@ async function previewImport(file, autoSelect = true) {
       `Periodo: ${dayFmt.format(new Date(dates[0]))} – ${dayFmt.format(new Date(dates.at(-1)))}`,
       `${result.rows.length} movimenti nel file, ${result.rows.length - fresh.length} già presenti, ${fresh.length} da importare`,
       `Da importare: ${fresh.length - queued} classificati in automatico, ${queued} in “Da classificare”`,
+      ...(result.closingBalance === undefined || result.closingBalance === null ? [] : [`Saldo finale nell'estratto: ${euro.format(result.closingBalance)}`]),
       ...(match && select.value === match.id ? [] : [`Attenzione: non trovo un conto con “${result.bank}” nel nome o hai scelto un altro conto, controlla`]),
       ...result.warnings.map((w) => "Attenzione: " + w),
     ];

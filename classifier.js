@@ -27,7 +27,7 @@
   }
 
   // Sempre da classificare a mano (Bizum e bonifici immediati: la categoria dipende dalla persona e dalla nota), finché non c'è una nota.
-  const ALWAYS_QUEUE = [/^ricarica conto/, /^(bizum (transfer|tfr charge)|immediate tfr)/];
+  const ALWAYS_QUEUE = [/^ricarica conto/, /^(bizum (transfer|tfr charge)|immediate tfr)/, /^entrata da terzi$/];
 
   // Regole fisse, nell'ordine: vince la prima che corrisponde.
   const FIXED = [

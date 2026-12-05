@@ -6,8 +6,19 @@
 (function (root) {
   const MAX_DAYS = 3;
   const NEUTRAL = ["Trasferimento", "Investimenti / Trasferimento"];
-  // Bizum e IMMEDIATE TFR si classificano sempre a mano: non si abbinano.
-  const NEVER = /^\s*(bizum\b|immediate tfr)/i;
+  // I Bizum si classificano sempre a mano, e i soldi ricevuti da altri non vengono da un conto proprio.
+  const NEVER = /^\s*(bizum|entrata da terzi)\b/i;
+  // Un IMMEDIATE TFR può venire da chiunque: si abbina solo se l'altro estratto dice
+  // che il bonifico è andato a un conto proprio.
+  const IMMEDIATE = /^\s*immediate tfr/i;
+  const TO_OWN = /^a conto proprio\b/i;
+  // I giri tra Revolut conto e deposito si abbinano solo tra loro.
+  const INTERNAL = /^(verso conto deposito|dal conto deposito|versamento sul deposito|prelievo dal deposito)$/i;
+
+  function compatible(out, into) {
+    if (IMMEDIATE.test(out.description) || (IMMEDIATE.test(into.description) && !TO_OWN.test(out.description))) return false;
+    return INTERNAL.test(out.description) === INTERNAL.test(into.description);
+  }
   // Prelievi, versamenti di contante e commissioni non sono mai un passaggio tra conti.
   const NOT_TRANSFER = ["Contanti", "Commissioni bancarie"];
 
@@ -30,7 +41,7 @@
       if (cents(out) > 0) continue;
       for (const into of incoming.get(-cents(out)) ?? []) {
         const days = day(into) - day(out);
-        if (into.account_id === out.account_id || Math.abs(days) > maxDays || isRejected(out, into)) continue;
+        if (into.account_id === out.account_id || Math.abs(days) > maxDays || isRejected(out, into) || !compatible(out, into)) continue;
         // Costo più basso = coppia più plausibile: pochi giorni, uscita prima dell'entrata, categorie neutre.
         const wrongTarget = out.category === "Investimenti / Trasferimento" && !investments.has(into.account_id);
         const cost = Math.abs(days) * 10 + (days < 0 ? 5 : 0) + (isSpending(out) ? 3 : 0) + (isSpending(into) ? 3 : 0) +

@@ -8,7 +8,7 @@ App web statica di finanza personale: HTML e JavaScript, database e login su Sup
 - Coda "Da classificare"
 - Inserimento manuale dei movimenti
 - Gestione dei conti
-- Importazione degli estratti conto Imagin e Intesa (PDF), letti nel browser con pdf.js (cartella `vendor/`)
+- Importazione degli estratti conto Imagin, Intesa, Revolut conto e Revolut risparmi (PDF), letti nel browser con pdf.js (cartella `vendor/`)
 - Classificazione automatica con regole fisse e memoria delle scelte manuali
 - Abbinamento dei trasferimenti tra conti propri, con conferma delle coppie (`transfers.js`; test con `node --test`)
 

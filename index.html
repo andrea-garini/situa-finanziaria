@@ -64,7 +64,7 @@
       </section>
 
       <section id="tab-trasferimenti" hidden>
-        <p class="muted">Coppie tra conti diversi: stesso importo con segno opposto, al massimo 3 giorni di distanza. Confermando, i due movimenti vengono collegati e contano come trasferimento. Bizum, IMMEDIATE TFR, contanti e commissioni non vengono abbinati.</p>
+        <p class="muted">Coppie tra conti diversi: stesso importo con segno opposto, al massimo 3 giorni di distanza. Confermando, i due movimenti vengono collegati e contano come trasferimento. Bizum, contanti e commissioni non vengono abbinati; gli IMMEDIATE TFR solo se l'estratto Revolut dice che il bonifico era tuo.</p>
         <p id="pair-summary" class="muted"></p>
         <button id="pair-all" type="button" class="wide primary" hidden></button>
         <ul id="pair-list" class="list"></ul>
@@ -95,7 +95,7 @@
         <p id="import-no-accounts" class="card" hidden>Prima crea i conti nella scheda “Conti”.</p>
         <form id="import-form" class="card">
           <h2>Importa estratto conto (PDF)</h2>
-          <p class="muted">Imagin o Intesa: la pagina riconosce il tipo di file. Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
+          <p class="muted">Imagin, Intesa, Revolut conto o Revolut risparmi: la pagina riconosce il tipo di file. Il file viene letto nel tuo browser. Puoi importare più volte lo stesso periodo: i movimenti già presenti vengono saltati.</p>
           <label>Conto <select name="account_id" required></select></label>
           <label>File PDF <input type="file" name="file" accept="application/pdf" required></label>
           <p id="import-message" role="status" hidden></p>
@@ -153,6 +153,7 @@
   <script src="classifier.js"></script>
   <script src="parser-imagin.js"></script>
   <script src="parser-intesa.js"></script>
+  <script src="parser-revolut.js"></script>
   <script src="transfers.js"></script>
   <script src="app.js"></script>
 </body>

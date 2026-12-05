@@ -43,7 +43,21 @@ test("tra due entrate sceglie la più vicina e avvisa", () => {
   assert.strictEqual(result[0].warnings.length, 1);
 });
 
-test("Bizum e IMMEDIATE TFR non si abbinano", () => {
+test("IMMEDIATE TFR si abbina solo a un'uscita verso un conto proprio", () => {
+  const own = tx("B", "2026-03-01", -5, { description: "A conto proprio: ricarica" });
+  const into = tx("A", "2026-03-01", 5, { description: "IMMEDIATE TFR" });
+  assert.strictEqual(propose([own, into]).length, 1);
+});
+
+test("i giri conto-deposito si abbinano solo tra loro", () => {
+  const dep = tx("D", "2026-03-01", -5, { description: "Prelievo dal deposito" });
+  const bank = tx("A", "2026-03-01", 5);
+  assert.strictEqual(propose([dep, bank]).length, 0);
+  const conto = tx("B", "2026-03-01", 5, { description: "Dal conto deposito" });
+  assert.strictEqual(propose([dep, bank, conto])[0].into, conto);
+});
+
+test("Bizum e IMMEDIATE TFR da altri non si abbinano", () => {
   for (const description of ["BIZUM TRANSFER", "BIZUM TFR CHARGE", "IMMEDIATE TFR"]) {
     assert.strictEqual(propose([tx("A", "2026-03-01", -5, { description }), tx("B", "2026-03-01", 5)]).length, 0);
   }
@@ -77,4 +91,8 @@ test("un versamento sugli investimenti preferisce il conto investimenti", () => 
   assert.strictEqual(propose([invest, giro, bank], accounts)[0].out, giro);
   const fund = tx("C", "2026-04-29", 100);
   assert.deepStrictEqual(ids(propose([invest, giro, bank, fund], accounts)), ids([{ out: invest, into: fund }, { out: giro, into: bank }]));
+});
+
+test("i soldi ricevuti da altri sul Revolut conto non si abbinano", () => {
+  assert.strictEqual(propose([tx("A", "2026-03-01", -42, {}), tx("B", "2026-03-01", 42, { description: "Entrata da terzi: bollette" })]).length, 0);
 });
