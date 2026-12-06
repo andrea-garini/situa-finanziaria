@@ -102,8 +102,7 @@ function renderWealth(months) {
   const at = names.indexOf(selected);
   if (values[at] !== null) f.data.append(svg("circle", { cx: f.x(at), cy: f.y(values[at]), r: 4, class: "dot c1" }));
   box.replaceChildren(f.root,
-    el("p", { className: "muted small", textContent: `${account ? account.name : "Tutti i conti"}, fine ${longMonth(selected)}` }),
-    el("p", { className: "hero", textContent: values[at] === null ? "—" : money(values[at]) }));
+    totalRow(account ? account.name : "Tutti i conti", `Fine ${longMonth(selected)}`, values[at] === null ? "—" : money(values[at])));
 }
 
 // Andamento in miniatura per la pagina principale (usa i totali in centesimi).
@@ -170,10 +169,10 @@ function renderSpending(months, list, category) {
   });
   const scope = selected ? spending.filter((e) => e.month === selected) : spending;
   const nodes = [f.root,
-    el("p", { className: "muted small", textContent: `${category || "Tutte le spese"}, ${selected ? longMonth(selected) : "totale del periodo"}` }),
-    el("p", { className: "hero", textContent: money(Charts.total(scope)) })];
-  if (!selected) nodes.push(el("p", { className: "muted small", textContent: "Tocca un mese per vedere le categorie." }));
-  else {
+    totalRow(category || "Tutte le spese",
+      [selected ? longMonth(selected) : "Totale del periodo", $("g-account").value ? accountName($("g-account").value) : null].filter(Boolean).join(" · "),
+      money(Charts.total(scope)))];
+  if (selected) {
     const sorted = Charts.byCategory(scope);
     const max = Math.max(0, ...sorted.map((c) => c.cents));
     const rows = sorted.map((c) => categoryRow("mese:" + c.category, categoryName(c.category), c.cents,
@@ -210,22 +209,33 @@ function renderSavings(months, list) {
   // Le uscite comprendono la Famiglia: così entrate meno uscite fa il risparmio.
   const incomes = scope.filter((e) => e.kind === "entrata");
   const outgoing = scope.filter((e) => e.kind === "spesa" || e.kind === "famiglia");
-  const box = (key, label, value, entries) => {
-    const content = [el("small", { className: "muted", textContent: label }), el("strong", { textContent: money(value) })];
-    if (!entries) return el("div", { className: "stat" }, ...content);
+  // Entrate e uscite: due riquadri toccabili che aprono i movimenti.
+  const flow = (key, label, icon, tint, value) => {
     const open = chartView.open === key;
-    const button = el("button", { type: "button", className: "stat", ariaExpanded: String(open) }, ...content);
+    const button = el("button", { type: "button", className: "flow", ariaExpanded: String(open) },
+      Icons.avatar(icon, tint),
+      el("small", { textContent: label }),
+      el("strong", { textContent: money(value) }));
     button.addEventListener("click", () => { chartView.open = open ? null : key; renderCharts(); });
     return button;
   };
+  // Risparmio: riquadro grande, con la parte delle entrate che è rimasta.
+  const rate = s.income > 0 && s.saving > 0 ? Math.min(100, Math.round((s.saving / s.income) * 100)) : null;
+  const saved = el("div", { className: s.saving < 0 ? "saved loss" : "saved" }, ...[
+    el("div", { className: "saved-head" },
+      el("span", {}, el("b", { textContent: "Risparmio" }), el("small", { textContent: selected ? longMonth(selected) : "Totale del periodo" })),
+      rate === null ? null : el("span", { className: "pill", textContent: `${rate}% delle entrate` })),
+    el("strong", { textContent: (s.saving > 0 ? "+" : "") + money(s.saving) }),
+    rate === null ? null : svg("svg", { class: "meter", viewBox: "0 0 100 6", preserveAspectRatio: "none", "aria-hidden": "true" },
+      svg("rect", { width: 100, height: 6, class: "track" }), svg("rect", { width: rate, height: 6, class: "fill" })),
+  ].filter(Boolean));
+  saved.querySelector(".pill")?.setAttribute("title", "Parte delle entrate che non hai speso");
   $("g-savings").replaceChildren(...[
-    el("p", { className: "muted small", textContent: "Quanto ti è rimasto ogni mese: verde sopra lo zero, rosso sotto." }),
     f.root,
-    el("p", { className: "readout", textContent: selected ? longMonth(selected) : "Totale del periodo" }),
-    el("div", { className: "stats" },
-      box("entrate", "Entrate", s.income, incomes),
-      box("uscite", "Uscite", s.spend + s.familyNet, outgoing),
-      box("risparmio", "Risparmio", s.saving, null)),
+    saved,
+    el("div", { className: "flows" },
+      flow("entrate", "Entrate", "incoming", 3, s.income),
+      flow("uscite", "Uscite", "outgoing", 5, s.spend + s.familyNet)),
     chartView.open === "entrate" ? movementList(incomes) : null,
     chartView.open === "uscite" ? movementList(outgoing) : null,
   ].filter(Boolean));
@@ -241,8 +251,7 @@ function categoryBox(year, category, entries) {
   const house = category === Charts.HOUSE;
   const bills = d.parts.find((p) => p.label === "Bollette");
   return el("div", { className: "box" }, ...[
-    el("h3", { textContent: `${categoryName(category)} ${year}` }),
-    el("p", { className: "hero", textContent: money(d.net) }),
+    totalRow(categoryName(category), `Netto ${year}`, money(d.net)),
     el("p", { className: "muted small", textContent: family
       ? `Uscite ${money(d.paid)}, entrate ${money(d.refunded)}.`
       : `Pagati ${money(d.paid)}, rimborsati o stornati ${money(d.refunded)}.` }),
@@ -306,30 +315,22 @@ function renderCharts() {
   if (!months.length) return;
   const account = $("g-account").value;
   const category = $("g-category").value;
-  const list = Charts.entries(state.transactions)
-    .filter((e) => months.includes(e.month) && (!account || e.account === account));
+  const list = Charts.entries(state.transactions).filter((e) => months.includes(e.month));
+  // Conto e categoria filtrano solo le spese per mese.
+  const ofAccount = list.filter((e) => !account || e.account === account);
+  const active = [account, category].filter(Boolean).length;
+  $("g-toggle").querySelector("span").textContent = active ? `Filtri · ${active}` : "Filtri";
 
   const queued = list.filter((e) => e.kind === "coda").length;
   $("g-queued").hidden = !queued;
   $("g-queued").textContent = `${queued} movimenti da classificare in questo periodo non sono nei grafici.`;
-  $("g-account-note").hidden = !account;
   renderWealth(months);
-  renderSpending(months, list, category);
+  renderSpending(months, ofAccount, category);
   renderSavings(months, list);
   renderYears();
 }
 
-// La sezione dei saldi resta aperta o chiusa come la si è lasciata (su questo dispositivo).
-function bindBalances() {
-  const box = $("g-balances");
-  try { box.open = localStorage.getItem("saldi-aperti") === "1"; } catch { /* resta chiusa */ }
-  box.addEventListener("toggle", () => {
-    try { localStorage.setItem("saldi-aperti", box.open ? "1" : "0"); } catch { /* non si ricorda */ }
-  });
-}
-
 function bindCharts() {
-  bindBalances();
   for (const id of ["g-period", "g-account", "g-category"]) {
     $(id).addEventListener("input", () => {
       chartView.month = chartView.wealthMonth = chartView.savingsMonth = chartView.open = null;

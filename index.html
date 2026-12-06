@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-title" content="Situa">
   <link rel="apple-touch-icon" href="icon.png">
   <title>Situa Finanziaria</title>
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
   <p id="loading" class="center muted">Caricamento…</p>
@@ -37,9 +37,6 @@
     <header>
       <h1><a href="#">Situa<span> Finanziaria</span></a></h1>
       <div class="header-actions">
-        <button id="notify" type="button" class="round" aria-label="Notifiche" data-icon="bell">
-          <span id="notify-count" class="badge" hidden></span>
-        </button>
         <button id="logout" type="button" class="round" aria-label="Esci" title="Esci" data-icon="exit"></button>
       </div>
     </header>
@@ -50,6 +47,10 @@
       <div id="page-bar" class="page-bar" hidden>
         <a href="#" class="back round" aria-label="Torna alla home" data-icon="back"></a>
         <h2 id="page-title"></h2>
+        <span class="spacer"></span>
+        <button id="open-balances" type="button" class="chip" data-icon="wallet" data-page="grafici" aria-haspopup="dialog"><span>Saldi</span></button>
+        <button id="f-toggle" type="button" class="chip" data-icon="filter" data-page="movimenti" data-panel="f-panel" aria-expanded="false" aria-controls="f-panel"><span>Filtri</span></button>
+        <button id="add-account" type="button" class="round" data-icon="plus" data-page="conti" aria-label="Aggiungi conto" title="Aggiungi conto" aria-haspopup="dialog"></button>
       </div>
 
       <section id="tab-home" class="home">
@@ -76,6 +77,10 @@
           <span class="avatar tint6" data-icon="list"></span>
           <span class="tile-text"><strong>Movimenti</strong><small id="home-movements" class="muted"></small></span>
         </a>
+        <div class="card todo">
+          <a href="#coda" class="todo-item"><span class="avatar tint4" data-icon="question"></span><span class="grow">Da classificare</span><span id="queue-count" class="count">0</span></a>
+          <a href="#trasferimenti" class="todo-item"><span class="avatar tint1" data-icon="swap"></span><span class="grow">Trasferimenti da confermare</span><span id="pair-count" class="count">0</span></a>
+        </div>
         <div id="home-recent-card" class="card home-recent" hidden>
           <div class="row"><h2>Ultimi movimenti</h2><a href="#movimenti">Vedi tutti</a></div>
           <ul id="home-recent" class="list"></ul>
@@ -83,43 +88,36 @@
       </section>
 
       <section id="tab-movimenti" hidden>
-        <div class="filters">
+        <div id="f-panel" class="filter-box four" hidden>
           <label>Mese <select id="f-month"></select></label>
           <label>Conto <select id="f-account"></select></label>
           <label>Categoria <select id="f-category"></select></label>
           <label>Cerca <input id="f-text" type="search" placeholder="Descrizione o nota"></label>
         </div>
-        <p id="list-summary" class="muted"></p>
+        <div class="summary-row"><p id="list-summary" class="total-text"></p><button id="f-reset" type="button" class="chip" hidden>Azzera filtri</button></div>
         <ul id="tx-list" class="list"></ul>
         <button id="more" type="button" class="wide" hidden>Mostra altri</button>
       </section>
 
       <section id="tab-grafici" hidden>
-        <details id="g-balances" class="card balances">
-          <summary>Saldi dei conti</summary>
-          <p class="muted small">Si aggiornano da soli quando importi gli estratti.</p>
-          <ul id="balance-now" class="balance-now"></ul>
-          <p id="balance-total" class="balance-total"></p>
-          <details>
-            <summary>A fine mese</summary>
-            <div class="table-scroll"><table id="balance-history"></table></div>
-            <p id="balance-note" class="muted small" hidden>* manca il saldo di almeno un conto: il totale è parziale.</p>
-          </details>
-        </details>
-        <div class="filters">
-          <label>Periodo <select id="g-period"></select></label>
-        </div>
         <p id="g-empty" class="muted">Nessun movimento.</p>
         <div id="g-body">
           <p id="g-queued" class="warning" hidden></p>
-          <div class="card viz"><h2>Patrimonio</h2><label>Mostra <select id="g-wealth-account"></select></label><div id="g-wealth"></div></div>
-          <div class="column">
-            <div class="filters">
+          <div class="card viz">
+            <div class="card-head"><h2>Spese per mese</h2>
+              <button id="g-toggle" type="button" class="chip" data-icon="filter" data-panel="g-panel" aria-expanded="false" aria-controls="g-panel"><span>Filtri</span></button></div>
+            <div id="g-panel" class="filter-box three" hidden>
+              <label>Periodo <select id="g-period"></select></label>
               <label>Conto <select id="g-account"></select></label>
               <label>Categoria <select id="g-category"></select></label>
             </div>
-            <p id="g-account-note" class="muted small" hidden>Con un solo conto, entrate, spese e risparmio contano i suoi movimenti: non corrispondono alla variazione del saldo.</p>
-            <div class="card viz"><h2>Spese per mese</h2><div id="g-spending"></div></div>
+            <div id="g-spending"></div>
+          </div>
+          <div class="card viz">
+            <div class="card-head"><h2>Patrimonio</h2>
+              <button type="button" class="chip" data-icon="filter" data-panel="w-panel" aria-expanded="false" aria-controls="w-panel"><span>Filtri</span></button></div>
+            <div id="w-panel" class="filter-box" hidden><label>Conto <select id="g-wealth-account"></select></label></div>
+            <div id="g-wealth"></div>
           </div>
           <div class="card viz"><h2>Entrate e risparmio</h2><div id="g-savings"></div></div>
           <div class="card viz"><h2>Spese per anno</h2><p class="muted small">Anno intero, tutti i conti. Tocca l'anno, poi una categoria.</p><div id="g-years"></div></div>
@@ -151,36 +149,46 @@
       </section>
 
       <section id="tab-conti" hidden>
+        <p id="accounts-total" class="total"></p>
         <ul id="account-list" class="list"></ul>
         <div id="quick-accounts" class="card" hidden>
           <p>Nessun conto ancora. Puoi creare i quattro principali in un colpo solo.</p>
           <button id="create-defaults" type="button" class="primary">Crea Imagin, Intesa, Revolut conto e Revolut investimenti</button>
         </div>
-        <form id="account-form" class="card">
-          <h2>Nuovo conto</h2>
-          <label>Nome <input name="name" maxlength="80" required></label>
-          <label>Tipo
-            <select name="kind">
-              <option value="corrente">Corrente</option>
-              <option value="risparmio">Risparmio</option>
-              <option value="investimenti">Investimenti</option>
-              <option value="altro">Altro</option>
-            </select>
-          </label>
-          <button type="submit" class="primary">Aggiungi conto</button>
-        </form>
       </section>
     </main>
   </div>
 
-  <!-- Centro notifiche -->
-  <dialog id="notify-dialog">
-    <div class="notify">
-      <h2>Notifiche</h2>
-      <a href="#coda" class="notify-row"><span class="avatar tint4" data-icon="question"></span><span class="grow">Da classificare</span> <span id="queue-count" class="badge" hidden></span></a>
-      <a href="#trasferimenti" class="notify-row"><span class="avatar tint1" data-icon="swap"></span><span class="grow">Trasferimenti da confermare</span> <span id="pair-count" class="badge" hidden></span></a>
-      <button type="button" id="notify-close">Chiudi</button>
-    </div>
+  <!-- Saldi dei conti -->
+  <dialog id="balances-dialog" class="balances">
+    <h2>Saldi dei conti</h2>
+    <p class="muted small">Si aggiornano da soli quando importi gli estratti.</p>
+    <ul id="balance-now" class="balance-now"></ul>
+    <p id="balance-total" class="balance-total total"></p>
+    <details>
+      <summary>A fine mese</summary>
+      <div class="table-scroll"><table id="balance-history"></table></div>
+      <p id="balance-note" class="muted small" hidden>* manca il saldo di almeno un conto: il totale è parziale.</p>
+    </details>
+    <button type="button" class="wide" data-close>Chiudi</button>
+  </dialog>
+
+  <!-- Nuovo conto -->
+  <dialog id="account-dialog">
+    <form id="account-form">
+      <h2>Aggiungi conto</h2>
+      <label>Nome <input name="name" maxlength="80" required></label>
+      <label>Tipo
+        <select name="kind">
+          <option value="corrente">Corrente</option>
+          <option value="risparmio">Risparmio</option>
+          <option value="investimenti">Investimenti</option>
+          <option value="altro">Altro</option>
+        </select>
+      </label>
+      <p id="account-error" class="error" role="alert" hidden></p>
+      <div class="actions"><span class="spacer"></span><button type="button" data-close>Annulla</button><button type="submit" class="primary">Aggiungi</button></div>
+    </form>
   </dialog>
 
   <!-- Modifica movimento -->
@@ -206,17 +214,17 @@
   </dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.104.1/dist/umd/supabase.js" crossorigin="anonymous"></script>
-  <script src="config.js?v=4"></script>
-  <script src="icons.js?v=4"></script>
-  <script src="classifier.js?v=4"></script>
-  <script src="parser-imagin.js?v=4"></script>
-  <script src="parser-intesa.js?v=4"></script>
-  <script src="parser-revolut.js?v=4"></script>
-  <script src="parser-caixa.js?v=4"></script>
-  <script src="transfers.js?v=4"></script>
-  <script src="balances.js?v=4"></script>
-  <script src="charts.js?v=4"></script>
-  <script src="charts-view.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="config.js?v=6"></script>
+  <script src="icons.js?v=6"></script>
+  <script src="classifier.js?v=6"></script>
+  <script src="parser-imagin.js?v=6"></script>
+  <script src="parser-intesa.js?v=6"></script>
+  <script src="parser-revolut.js?v=6"></script>
+  <script src="parser-caixa.js?v=6"></script>
+  <script src="transfers.js?v=6"></script>
+  <script src="balances.js?v=6"></script>
+  <script src="charts.js?v=6"></script>
+  <script src="charts-view.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

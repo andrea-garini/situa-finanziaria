@@ -4,7 +4,7 @@ App web statica di finanza personale: HTML e JavaScript, database e login su Sup
 
 ## Funzioni (prima versione)
 - Grafica pensata per il telefono, con icone (`icons.js`)
-- Pagina principale a riquadri (Dashboard, Importa, Conti, Movimenti) e centro notifiche per coda e trasferimenti
+- Pagina principale a riquadri (Dashboard, Importa, Conti, Movimenti) con il riquadro di coda e trasferimenti
 - Login con email e password
 - Lista movimenti con filtri per mese, conto, categoria e testo
 - Coda "Da classificare"
@@ -12,7 +12,7 @@ App web statica di finanza personale: HTML e JavaScript, database e login su Sup
 - Scheda “Grafici”: patrimonio, spese totali per mese con dettaglio per categoria, entrate e risparmio, spese per anno (`charts.js`)
 - Importazione di uno o più estratti conto insieme (PDF: Imagin, Intesa, Revolut conto, Revolut risparmi, CaixaBank), letti nel browser con pdf.js (cartella `vendor/`)
 - Classificazione automatica con regole fisse e memoria delle scelte manuali
-- Saldi aggiornati in automatico a ogni import (`balances.js`), visibili aprendo “Saldi dei conti” nella scheda “Grafici”
+- Saldi aggiornati in automatico a ogni import (`balances.js`), visibili dal pulsante “Saldi” nella Dashboard
 - Abbinamento dei trasferimenti tra conti propri, con conferma delle coppie (`transfers.js`; test con `node --test`)
 
 ## Pubblicazione con GitHub Pages

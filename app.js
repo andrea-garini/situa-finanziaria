@@ -146,6 +146,25 @@ async function updateTransaction(id, changes) {
 
 /* ---------- viste ---------- */
 
+// Numeri del riquadro "da fare" nella pagina principale: evidenziati solo se c'è qualcosa.
+function setCount(id, value) {
+  $(id).textContent = value;
+  $(id).classList.toggle("pending", value > 0);
+}
+
+// Riga di totale: etichetta a sinistra, numero grande di fianco.
+function totalRow(label, detail, value) {
+  return el("p", { className: "total" },
+    el("span", {}, el("b", { textContent: label }), el("small", { textContent: detail })),
+    el("strong", { textContent: value }));
+}
+
+// I filtri restano chiusi: il pulsante apre e chiude il suo riquadro.
+function setPanel(button, open) {
+  $(button.dataset.panel).hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+}
+
 function render() {
   renderControls();
   renderList();
@@ -181,10 +200,6 @@ function renderHome() {
   $("home-spark").replaceChildren(...(months.length > 1 ? [sparkline(months.map((r) => r.total))] : []));
   $("home-recent-card").hidden = state.transactions.length === 0;
   $("home-recent").replaceChildren(...state.transactions.slice(0, 4).map((t) => el("li", {}, txButton(t))));
-  const pending = state.transactions.filter(isQueued).length + Transfers.propose(state.transactions, state.accounts).length;
-  $("notify-count").textContent = pending;
-  $("notify-count").hidden = pending === 0;
-  $("notify").setAttribute("aria-label", pending ? `Notifiche: ${pending}` : "Notifiche");
 }
 
 function renderControls() {
@@ -245,14 +260,17 @@ function renderList() {
   $("list-summary").textContent = state.transactions.length === 0
     ? "Nessun movimento. Carica un estratto dalla scheda “Importa”."
     : `${rows.length} movimenti`;
+  const active = ["f-month", "f-account", "f-category", "f-text"].filter((id) => $(id).value.trim()).length;
+  $("f-toggle").querySelector("span").textContent = active ? `Filtri · ${active}` : "Filtri";
+  $("f-toggle").classList.toggle("on", active > 0);
+  $("f-reset").hidden = active === 0;
   $("tx-list").replaceChildren(...byDay(rows.slice(0, state.shown)));
   $("more").hidden = rows.length <= state.shown;
 }
 
 function renderQueue() {
   const rows = state.transactions.filter(isQueued);
-  $("queue-count").textContent = rows.length;
-  $("queue-count").hidden = rows.length === 0;
+  setCount("queue-count", rows.length);
 
   // Mantiene scelte e note non ancora salvate sulle altre righe.
   const drafts = new Map([...$("queue-list").querySelectorAll("form")].map((f) =>
@@ -300,8 +318,7 @@ function renderTransfers() {
   const pairs = Transfers.propose(state.transactions, state.accounts);
   const sure = pairs.filter((p) => p.warnings.length === 0);
   const linked = new Set(state.transactions.map((t) => t.transfer_id).filter(Boolean)).size;
-  $("pair-count").textContent = pairs.length;
-  $("pair-count").hidden = pairs.length === 0;
+  setCount("pair-count", pairs.length);
   $("pair-summary").textContent = `${pairs.length} coppie da confermare · ${linked} già collegate`;
   $("pair-all").textContent = `Conferma le ${sure.length} coppie senza avvisi`;
   $("pair-all").hidden = sure.length < 2;
@@ -341,6 +358,10 @@ async function confirmAllSure(button) {
 function renderAccounts() {
   $("quick-accounts").hidden = state.accounts.length > 0;
   const balances = Balances.current(state.accounts, state.transactions, state.balances);
+  const known = balances.filter((c) => c.value !== null);
+  const sum = known.reduce((s, c) => s + Math.round(c.value * 100), 0) / 100;
+  $("accounts-total").hidden = known.length === 0;
+  $("accounts-total").replaceChildren(...totalRow("Tutti i conti", known.length < balances.length ? "Saldo parziale" : "Saldo totale", euro.format(sum)).childNodes);
   $("account-list").replaceChildren(...state.accounts.map((a) => {
     const count = state.transactions.filter((t) => t.account_id === a.id).length;
     const now = balances.find((c) => c.account.id === a.id);
@@ -366,7 +387,9 @@ function showPage() {
   $("page-bar").hidden = name === "home";
   $("page-title").textContent = PAGES[name];
   $("app-view").dataset.page = name;
-  if ($("notify-dialog").open) $("notify-dialog").close();
+  for (const button of $("page-bar").querySelectorAll("button[data-page]")) button.hidden = button.dataset.page !== name;
+  for (const button of document.querySelectorAll("button[data-panel]")) setPanel(button, false);
+  for (const dialog of [$("balances-dialog"), $("account-dialog")]) if (dialog.open) dialog.close();
   showError("");
   renderCharts();
   window.scrollTo({ top: 0 });
@@ -526,8 +549,8 @@ function renderBalances() {
       c.gap ? el("small", { className: "warning", textContent: "Manca un periodo: carica l'estratto che lo copre." }) : null),
     el("span", { className: "amount", textContent: c.value === null ? "—" : euro.format(c.value) }))));
   const total = now.reduce((s, c) => s + Math.round((c.value ?? 0) * 100), 0) / 100;
-  const label = now.some((c) => c.value === null) ? "Patrimonio (parziale)" : "Patrimonio";
-  $("balance-total").textContent = now.some((c) => c.value !== null) ? `${label}: ${euro.format(total)}` : "";
+  const detail = now.some((c) => c.value === null) ? "Totale parziale" : "Totale di tutti i conti";
+  $("balance-total").replaceChildren(...(now.some((c) => c.value !== null) ? totalRow("Patrimonio", detail, euro.format(total)).childNodes : []));
 
   const tracked = state.accounts.filter((a) => Balances.roleOf(a.name));
   const rows = Balances.history(state.accounts, state.balances);
@@ -569,6 +592,11 @@ function openEdit(t) {
 function editError(message) {
   $("edit-error").textContent = message || "";
   $("edit-error").hidden = !message;
+}
+
+function accountError(message) {
+  $("account-error").textContent = message || "";
+  $("account-error").hidden = !message;
 }
 
 /* ---------- sessione ---------- */
@@ -623,9 +651,23 @@ function bindEvents() {
   $("logout").addEventListener("click", () => db.auth.signOut({ scope: "local" }));
 
   window.addEventListener("hashchange", showPage);
-  $("notify").addEventListener("click", () => $("notify-dialog").showModal());
-  $("notify-close").addEventListener("click", () => $("notify-dialog").close());
-  for (const link of document.querySelectorAll(".notify-row")) link.addEventListener("click", () => $("notify-dialog").close());
+  for (const button of document.querySelectorAll("button[data-panel]")) {
+    button.addEventListener("click", () => setPanel(button, $(button.dataset.panel).hidden));
+  }
+  for (const button of document.querySelectorAll("[data-close]")) {
+    button.addEventListener("click", () => button.closest("dialog").close());
+  }
+  $("open-balances").addEventListener("click", () => $("balances-dialog").showModal());
+  $("add-account").addEventListener("click", () => {
+    $("account-form").reset();
+    accountError("");
+    $("account-dialog").showModal();
+  });
+  $("f-reset").addEventListener("click", () => {
+    for (const id of ["f-month", "f-account", "f-category", "f-text"]) $(id).value = "";
+    state.shown = PAGE;
+    renderList();
+  });
 
   for (const id of ["f-month", "f-account", "f-category", "f-text"]) {
     $(id).addEventListener("input", () => { state.shown = PAGE; renderList(); });
@@ -637,11 +679,12 @@ function bindEvents() {
     const form = event.target;
     const name = form.elements.name.value.trim();
     if (!name) return;
-    busy(form.querySelector("button"), async () => {
+    busy(event.submitter ?? form.querySelector("[type=submit]"), async () => {
       await run(db.from("accounts").insert({ name, kind: form.elements.kind.value }));
       form.reset();
+      $("account-dialog").close();
       await reload();
-    });
+    }, accountError);
   });
 
   $("create-defaults").addEventListener("click", (event) => {
