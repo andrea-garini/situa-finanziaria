@@ -36,16 +36,6 @@ function fillSelect(select, options, selected) {
 
 const categoryOptions = (emptyLabel) => [["", emptyLabel], ...CATEGORIES.map((c) => [c, c])];
 
-// Accetta "1.234,56", "1234,56", "12.50", "1.000". Restituisce null se non valido.
-function parseAmount(text) {
-  let s = String(text).replace(/[\s€]/g, "");
-  if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
-  else if (/^\d+([.,]\d{1,2})?$/.test(s)) s = s.replace(",", ".");
-  else return null;
-  const value = Number(s);
-  return value > 0 && Number.isFinite(value) ? value : null;
-}
-
 function today() {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -172,11 +162,8 @@ function renderControls() {
   fillSelect($("f-month"), [["", "Tutti"], ...months.map((m) => [m, monthFmt.format(new Date(m + "-01"))])]);
   fillSelect($("f-account"), [["", "Tutti"], ...accounts]);
   fillSelect($("f-category"), [["", "Tutte"], [QUEUE, "Da classificare"], ...CATEGORIES.map((c) => [c, c])]);
-  fillSelect($("new-form").elements.account_id, accounts);
   $("import-no-accounts").hidden = accounts.length > 0;
   $("import-form").hidden = accounts.length === 0;
-  $("no-accounts").hidden = accounts.length > 0;
-  $("new-form").hidden = accounts.length === 0;
 }
 
 function filtered() {
@@ -204,7 +191,7 @@ function txHead(t) {
 function renderList() {
   const rows = filtered();
   $("list-summary").textContent = state.transactions.length === 0
-    ? "Nessun movimento. Aggiungine uno dalla scheda “Inserisci”."
+    ? "Nessun movimento. Carica un estratto dalla scheda “Importa”."
     : `${rows.length} movimenti`;
   $("tx-list").replaceChildren(...rows.slice(0, state.shown).map((t) => {
     const button = el("button", { type: "button", className: "tx" },
@@ -539,7 +526,6 @@ async function applySession(session) {
   $("queue-list").replaceChildren();
   $("pair-list").replaceChildren();
   if ($("edit-dialog").open) $("edit-dialog").close();
-  $("new-form").elements.booked_on.value = today();
   showTab("movimenti");
   render();
   if (!userId) return;
@@ -583,40 +569,6 @@ function bindEvents() {
     $(id).addEventListener("input", () => { state.shown = PAGE; renderList(); });
   }
   $("more").addEventListener("click", () => { state.shown += PAGE; renderList(); });
-
-  fillSelect($("new-form").elements.category, categoryOptions("Da classificare"));
-  $("new-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.target;
-    const f = form.elements;
-    const message = $("new-message");
-    const say = (text, isError) => {
-      message.textContent = text;
-      message.className = isError ? "error" : "success";
-      message.hidden = !text;
-    };
-    const value = parseAmount(f.amount.value);
-    if (value === null) return say("Importo non valido. Esempio: 12,50", true);
-    if (!f.description.value.trim()) return say("Scrivi una descrizione.", true);
-    busy(form.querySelector("button[type=submit]"), async () => {
-      const category = f.category.value || null;
-      const row = await run(db.from("transactions").insert({
-        account_id: f.account_id.value,
-        booked_on: f.booked_on.value,
-        description: f.description.value.trim(),
-        amount: Number(f.sign.value) * value,
-        category,
-        status: category ? "manuale" : QUEUE,
-        note: f.note.value.trim() || null,
-        dedupe_key: "manual:" + crypto.randomUUID(),
-      }).select().single());
-      state.transactions = [row, ...state.transactions]
-        .sort((a, b) => b.booked_on.localeCompare(a.booked_on) || b.created_at.localeCompare(a.created_at));
-      render();
-      f.amount.value = f.description.value = f.note.value = f.category.value = "";
-      say("Movimento salvato.", false);
-    }, (text) => say(text, true));
-  });
 
   $("account-form").addEventListener("submit", (event) => {
     event.preventDefault();

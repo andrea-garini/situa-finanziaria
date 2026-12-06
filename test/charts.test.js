@@ -31,16 +31,26 @@ test("categoria del rimborso: scelta salvata, casa dal testo, altrimenti non ass
   assert.strictEqual(C.refundCategory({ description: "BIZUM" }), C.UNASSIGNED);
 });
 
-test("affitto e bollette dell'anno, con quote anticipate", () => {
-  const h = C.house([
+test("dettaglio di Casa: affitto e bollette, con quote anticipate", () => {
+  const d = C.detail(C.entries([
     tx("2026-11-03", -1000, C.HOUSE, { description: "A proprietario: affitto" }),
     tx("2026-11-05", -100, C.HOUSE, { description: "A proprietario: bollette" }),
     tx("2026-11-29", 400, "Rimborso", { note: "Quota, affitto dicembre" }),
     tx("2026-11-09", 60, "Rimborso", { note: "Quota, bollette" }),
-    tx("2025-11-03", -5, C.HOUSE),
-  ], "2026");
-  assert.deepStrictEqual([h.paid, h.refunded, h.net, h.advance], [110000, 46000, 64000, 40000]);
-  assert.deepStrictEqual(h.kinds.map((k) => k.net), [60000, 4000, 0]);
+  ]), C.HOUSE);
+  assert.deepStrictEqual([d.paid, d.refunded, d.net, d.advance], [110000, 46000, 64000, 40000]);
+  assert.deepStrictEqual(d.parts.map((p) => [p.label, p.cents]), [["Affitto", 60000], ["Bollette", 4000]]);
+});
+
+test("dettaglio di una categoria per esercente, rimborsi in una voce", () => {
+  const d = C.detail(C.entries([
+    tx("2026-01-02", -10, "Spesa Alimentare", { description: "Market" }),
+    tx("2026-02-02", -20, "Spesa Alimentare", { description: "market" }),
+    tx("2026-02-03", 5, "Rimborso", { refund_category: "Spesa Alimentare" }),
+    tx("2026-02-04", -7, "Altro"),
+  ]), "Spesa Alimentare");
+  assert.deepStrictEqual(d.parts.map((p) => [p.cents, p.count]), [[3000, 2], [-500, 1]]);
+  assert.strictEqual(d.net, 2500);
 });
 
 test("periodo e patrimonio", () => {

@@ -2,13 +2,13 @@
 // Disegno della scheda "Grafici": SVG fatti a mano, nessuna libreria. Usa le funzioni di app.js.
 // La CSP vieta gli attributi style: i colori passano dalle classi in styles.css.
 
-const chartView = { month: null, category: null, wealthMonth: null };
+const chartView = { month: null, open: null, wealthMonth: null, savingsMonth: null, year: null, yearCategory: null };
 
-// Colore fisso per categoria: le cinque più pesanti in assoluto; le altre in grigio.
-let categorySlots = new Map();
-const slotOf = (category) => categorySlots.get(category) ?? "other";
+const categoryName = (c) => (c === Charts.UNASSIGNED ? "Rimborsi non assegnati" : c);
 
 const money = (c) => euro.format(c / 100);
+const euro0 = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR", maximumFractionDigits: 0, useGrouping: "always" });
+const shortValue = (c) => (Math.abs(c) >= 100000 ? `${(c / 100000).toLocaleString("it-IT", { maximumFractionDigits: 1 })}k` : String(Math.round(c / 100)));
 const shortMonth = (m) => new Intl.DateTimeFormat("it-IT", { month: "short", timeZone: "UTC" }).format(new Date(m + "-01")).replace(".", "");
 const longMonth = (m) => monthFmt.format(new Date(m + "-01"));
 
@@ -70,58 +70,39 @@ function bar(f, left, width, from, to, cls) {
   if (height > 0) f.data.append(svg("rect", { x: left, y: top, width, height: Math.max(height - 1, 0.8), rx: 1.5, class: cls }));
 }
 
-const swatch = (cls) => el("span", { className: "swatch " + cls, ariaHidden: "true" });
-
-function legend(items) {
-  return el("ul", { className: "legend" }, ...items.map(([cls, label]) => el("li", {}, swatch(cls), label)));
+function line(label, value) {
+  return el("li", {}, el("span", { className: "label", textContent: label }), el("span", { className: "amount", textContent: value }));
 }
 
-function line(label, value, cls) {
-  return el("li", {}, el("span", { className: "label" }, cls ? swatch(cls) : null, label), el("span", { className: "amount", textContent: value }));
-}
-
-function table(head, rows) {
-  return el("div", { className: "table-scroll" }, el("table", {},
-    el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { textContent: h })))),
-    el("tbody", {}, ...rows.map((r) => el("tr", {}, el("th", { textContent: r[0] }), ...r.slice(1).map((v) => el("td", { textContent: v })))))));
-}
-
-function renderWealth(months, accountId) {
+function renderWealth(months) {
   const tracked = state.accounts.filter((a) => Balances.roleOf(a.name));
-  const shown = tracked.filter((a) => !accountId || a.id === accountId);
+  fillSelect($("g-wealth-account"), [["", "Totale di tutti i conti"], ...tracked.map((a) => [a.id, a.name])]);
+  const account = tracked.find((a) => a.id === $("g-wealth-account").value);
   // Per vedere un andamento servono almeno alcuni punti: con un mese solo si mostrano i sei fino a quello.
   let range = months;
   if (months.length === 1) range = Charts.periodMonths("all", state.transactions).filter((m) => m <= months[0]).slice(-6);
-  const rows = Charts.wealth(shown, state.balances, range);
+  const rows = Charts.wealth(account ? [account] : tracked, state.balances, range);
   const box = $("g-wealth");
   if (!rows.length) return box.replaceChildren(el("p", { className: "muted", textContent: "Nessun saldo di fine mese in questo periodo." }));
 
   const names = rows.map((r) => r.month);
   const selected = names.includes(chartView.wealthMonth) ? chartView.wealthMonth : names.at(-1);
-  const slot = (a) => "c" + (tracked.indexOf(a) + 1);
-  const series = shown.map((a, i) => ({ label: a.name, cls: slot(a), values: rows.map((r) => r.values[i]) }));
-  if (shown.length > 1) series.unshift({ label: "Totale", cls: "total", values: rows.map((r) => r.total) });
-  const all = series.flatMap((s) => s.values).filter((v) => v !== null);
-  const f = frame(names, Math.min(0, ...all), Math.max(0, ...all), "Patrimonio a fine mese", selected,
+  const values = rows.map((r) => r.total);
+  const known = values.filter((v) => v !== null);
+  const f = frame(names, Math.min(0, ...known), Math.max(0, ...known), "Patrimonio a fine mese", selected,
     (m) => { chartView.wealthMonth = m; renderCharts(); });
-  f.data.append(svg("line", { x1: f.x(names.indexOf(selected)), x2: f.x(names.indexOf(selected)), y1: f.y(Math.max(0, ...all)), y2: f.y(Math.min(0, ...all)), class: "cursor" }));
-  for (const s of [...series].reverse()) {
-    let path = "", pen = "M";
-    s.values.forEach((v, i) => {
-      if (v === null) { pen = "M"; return; }
-      path += `${pen}${f.x(i)} ${f.y(v)} `;
-      pen = "L";
-    });
-    f.data.append(svg("path", { d: path || "M0 0", class: "line " + s.cls }));
-    const i = names.indexOf(selected);
-    if (s.values[i] !== null) f.data.append(svg("circle", { cx: f.x(i), cy: f.y(s.values[i]), r: 3.5, class: "dot " + s.cls }));
-  }
+  let path = "", pen = "M";
+  values.forEach((v, i) => {
+    if (v === null) { pen = "M"; return; }
+    path += `${pen}${f.x(i)} ${f.y(v)} `;
+    pen = "L";
+  });
+  f.data.append(svg("path", { d: path || "M0 0", class: "line c1" }));
   const at = names.indexOf(selected);
+  if (values[at] !== null) f.data.append(svg("circle", { cx: f.x(at), cy: f.y(values[at]), r: 4, class: "dot c1" }));
   box.replaceChildren(f.root,
-    el("p", { className: "readout", textContent: `Fine ${longMonth(selected)}` }),
-    el("ul", { className: "values" }, ...series.map((s) => line(s.label, s.values[at] === null ? "—" : money(s.values[at]), s.cls))),
-    el("details", {}, el("summary", { textContent: "Tabella" }),
-      table(["Mese", ...series.map((s) => s.label)], rows.map((r, i) => [longMonth(r.month), ...series.map((s) => (s.values[i] === null ? "—" : money(s.values[i])))]))));
+    el("p", { className: "muted small", textContent: `${account ? account.name : "Tutti i conti"}, fine ${longMonth(selected)}` }),
+    el("p", { className: "hero", textContent: values[at] === null ? "—" : money(values[at]) }));
 }
 
 function movementList(list) {
@@ -138,111 +119,133 @@ function movementList(list) {
 }
 
 // Riga toccabile di una categoria, con i suoi movimenti quando è aperta.
-function categoryRow(key, label, value, list, cls) {
-  const open = chartView.category === key;
+function categoryRow(key, label, value, list) {
+  const open = chartView.open === key;
   const button = el("button", { type: "button", className: "cat", ariaExpanded: String(open) },
-    el("span", { className: "label" }, cls ? swatch(cls) : null, label, el("small", { className: "muted", textContent: ` · ${list.length}` })),
+    el("span", { className: "label" }, label, el("small", { className: "muted", textContent: ` · ${list.length}` })),
     el("span", { className: "amount", textContent: money(value) }));
-  button.addEventListener("click", () => { chartView.category = open ? null : key; renderCharts(); });
+  button.addEventListener("click", () => { chartView.open = open ? null : key; renderCharts(); });
   return el("li", {}, button, open ? movementList(list) : null);
 }
 
 function renderSpending(months, list, category) {
-  const spending = list.filter((e) => e.kind === "spesa" && (!category || e.category === category));
-  const names = [...categorySlots.keys()];
-  const groups = category ? [{ label: category, cls: slotOf(category), has: () => true }] : [
-    ...names.map((c) => ({ label: c, cls: slotOf(c), has: (e) => e.category === c })),
-    { label: "Altre categorie", cls: "other", has: (e) => e.category !== Charts.UNASSIGNED && !names.includes(e.category) },
-    { label: "Rimborsi non assegnati", cls: "unassigned", has: (e) => e.category === Charts.UNASSIGNED },
-  ];
-  const stacks = months.map((m) => {
-    const own = spending.filter((e) => e.month === m);
-    return { month: m, parts: groups.map((g) => ({ cls: g.cls, value: Charts.total(own.filter(g.has)) })), net: Charts.total(own) };
-  });
-  const up = Math.max(0, ...stacks.map((s) => s.parts.reduce((a, p) => a + Math.max(p.value, 0), 0)));
-  const down = Math.min(0, ...stacks.map((s) => s.parts.reduce((a, p) => a + Math.min(p.value, 0), 0)));
+  const family = category === "Famiglia";
+  const spending = list.filter((e) => (family ? e.kind === "famiglia" : e.kind === "spesa" && (!category || e.category === category)));
+  const totals = months.map((m) => Charts.total(spending.filter((e) => e.month === m)));
   const selected = months.includes(chartView.month) ? chartView.month : null;
-  const f = frame(months, down, up, "Spese per mese", selected,
-    (m) => { chartView.month = chartView.month === m ? null : m; renderCharts(); });
-  stacks.forEach((s, i) => {
-    const width = Math.min(f.band * 0.65, 30), left = f.x(i) - width / 2;
-    let above = 0, below = 0;
-    for (const p of s.parts) {
-      if (p.value > 0) { bar(f, left, width, above, above + p.value, p.cls); above += p.value; }
-      if (p.value < 0) { bar(f, left, width, below, below + p.value, p.cls); below += p.value; }
+  const f = frame(months, Math.min(0, ...totals), Math.max(0, ...totals) * 1.08, "Spese totali per mese", selected,
+    (m) => { chartView.month = chartView.month === m ? null : m; chartView.open = null; renderCharts(); });
+  totals.forEach((v, i) => {
+    const width = Math.min(f.band * 0.65, 30);
+    bar(f, f.x(i) - width / 2, width, 0, v, !selected || months[i] === selected ? "c1" : "c1 faded");
+    if (months.length <= 12 && v) {
+      const label = svg("text", { x: f.x(i), y: f.y(Math.max(v, 0)) - 3, "text-anchor": "middle", class: "value" });
+      label.textContent = shortValue(v);
+      f.data.append(label);
     }
-    // Il trattino è il netto del mese, quando i rimborsi lo spostano.
-    if (below < 0) f.data.append(svg("line", { x1: left - 2, x2: left + width + 2, y1: f.y(s.net), y2: f.y(s.net), class: "net" }));
   });
-
   const scope = selected ? spending.filter((e) => e.month === selected) : spending;
-  const totals = Charts.byCategory(scope);
   const nodes = [f.root,
-    category ? null : legend(groups.map((g) => [g.cls, g.label])),
-    down < 0 ? el("p", { className: "muted small", textContent: "Sotto lo zero: rimborsi e storni oltre la spesa. Il trattino è il netto del mese." }) : null,
-    el("p", { className: "readout" },
-      `${selected ? longMonth(selected) : "Tutto il periodo"}: ${money(Charts.total(scope))}`)];
-  if (selected) {
-    const clear = el("button", { type: "button", textContent: "Mostra tutto il periodo" });
-    clear.addEventListener("click", () => { chartView.month = null; renderCharts(); });
-    nodes.push(clear);
-  } else if (months.length > 1) nodes.push(el("p", { className: "muted small", textContent: "Tocca un mese nel grafico per vederne il dettaglio, una categoria per i movimenti." }));
-  nodes.push(el("ul", { className: "cats" }, ...totals.map((c) => categoryRow(c.category,
-    c.category === Charts.UNASSIGNED ? "Rimborsi non assegnati" : c.category, c.cents,
-    scope.filter((e) => e.category === c.category),
-    c.category === Charts.UNASSIGNED ? "unassigned" : slotOf(c.category)))));
-  if (!totals.length) nodes.push(el("p", { className: "muted", textContent: "Nessuna spesa con questi filtri." }));
-
-  // Famiglia resta separata dalle spese quotidiane.
-  if (!category || category === "Famiglia") {
-    const family = list.filter((e) => e.kind === "famiglia" && (!selected || e.month === selected));
-    const s = Charts.summary(family);
-    nodes.push(el("h3", { textContent: "Famiglia (a parte)" }));
-    nodes.push(family.length
-      ? el("ul", { className: "cats" }, categoryRow("Famiglia", `Uscite ${money(s.familyOut)}, entrate ${money(s.familyIn)}`, s.familyNet, family, null))
-      : el("p", { className: "muted", textContent: "Nessun movimento." }));
+    el("p", { className: "muted small", textContent: `${category || "Tutte le spese"}, ${selected ? longMonth(selected) : "totale del periodo"}` }),
+    el("p", { className: "hero", textContent: money(Charts.total(scope)) })];
+  if (!selected) nodes.push(el("p", { className: "muted small", textContent: "Tocca un mese per vedere le categorie." }));
+  else {
+    const rows = Charts.byCategory(scope).map((c) => categoryRow("mese:" + c.category, categoryName(c.category), c.cents,
+      scope.filter((e) => e.category === c.category)));
+    if (family) rows.push(categoryRow("mese:Famiglia", "Famiglia", Charts.total(scope), scope));
+    nodes.push(el("ul", { className: "cats" }, ...rows));
+    const home = list.filter((e) => e.kind === "famiglia" && e.month === selected);
+    if (!category && home.length) nodes.push(el("h3", { textContent: "Famiglia (a parte, non nel totale)" }),
+      el("ul", { className: "cats" }, categoryRow("mese:Famiglia", "Famiglia, netto", Charts.total(home), home)));
+    if (!rows.length) nodes.push(el("p", { className: "muted", textContent: "Nessuna spesa con questi filtri." }));
   }
-  $("g-spending").replaceChildren(...nodes.filter(Boolean));
+  $("g-spending").replaceChildren(...nodes);
 }
 
 function renderSavings(months, list) {
-  const rows = months.map((m) => ({ month: m, ...Charts.summary(list.filter((e) => e.month === m)) }));
-  const values = rows.flatMap((r) => [r.income, r.saving]);
-  const selected = months.includes(chartView.month) ? chartView.month : null;
-  const f = frame(months, Math.min(0, ...values), Math.max(0, ...values), "Entrate e risparmio per mese", selected,
-    (m) => { chartView.month = chartView.month === m ? null : m; renderCharts(); });
-  rows.forEach((r, i) => {
-    const width = Math.min(f.band * 0.35, 14);
-    bar(f, f.x(i) - width - 0.5, width, 0, r.income, "c1");
-    bar(f, f.x(i) + 0.5, width, 0, r.saving, "c3");
+  const savings = months.map((m) => Charts.summary(list.filter((e) => e.month === m)).saving);
+  const selected = months.includes(chartView.savingsMonth) ? chartView.savingsMonth : null;
+  const high = Math.max(0, ...savings), low = Math.min(0, ...savings);
+  const room = (high - low) * 0.1;
+  const f = frame(months, low ? low - room : 0, high ? high + room : 0, "Risparmio per mese", selected,
+    (m) => { chartView.savingsMonth = chartView.savingsMonth === m ? null : m; renderCharts(); });
+  savings.forEach((v, i) => {
+    const width = Math.min(f.band * 0.65, 30);
+    const cls = v < 0 ? "negative" : "c3";
+    bar(f, f.x(i) - width / 2, width, 0, v, !selected || months[i] === selected ? cls : cls + " faded");
+    if (months.length <= 12 && v) {
+      const label = svg("text", { x: f.x(i), y: v < 0 ? f.y(v) + 10 : f.y(v) - 3, "text-anchor": "middle", class: "value" });
+      label.textContent = (v > 0 ? "+" : "") + shortValue(v);
+      f.data.append(label);
+    }
   });
   const scope = selected ? list.filter((e) => e.month === selected) : list;
   const s = Charts.summary(scope);
-  const incomes = scope.filter((e) => e.kind === "entrata");
-  $("g-savings").replaceChildren(f.root, legend([["c1", "Entrate"], ["c3", "Risparmio"]]),
-    el("p", { className: "readout", textContent: selected ? longMonth(selected) : "Tutto il periodo" }),
-    el("ul", { className: "cats" }, categoryRow("Entrate", "Entrate", s.income, incomes, "c1")),
+  $("g-savings").replaceChildren(
+    el("p", { className: "muted small", textContent: "Quanto ti è rimasto ogni mese. In verde hai messo da parte, in rosso è uscito più di quanto è entrato. Tocca un mese per il calcolo." }),
+    f.root,
+    el("p", { className: "readout", textContent: selected ? longMonth(selected) : "Totale del periodo" }),
+    el("ul", { className: "cats" }, categoryRow("entrate", "Entrate", s.income, scope.filter((e) => e.kind === "entrata"))),
     el("ul", { className: "values" },
-      line("Spese al netto dei rimborsi", money(-s.spend)),
-      line("Famiglia, netto", money(-s.familyNet)),
-      line("Risparmio", money(s.saving), "c3")),
-    el("details", {}, el("summary", { textContent: "Tabella" }),
-      table(["Mese", "Entrate", "Spese", "Famiglia", "Risparmio"],
-        rows.map((r) => [longMonth(r.month), money(r.income), money(r.spend), money(r.familyNet), money(r.saving)]))));
+      line("− Spese (rimborsi già tolti)", money(s.spend)),
+      line("− Famiglia", money(s.familyNet)),
+      line("= Risparmio", money(s.saving))));
 }
 
-function renderHouse(months) {
-  const year = (months.at(-1) ?? today()).slice(0, 4);
-  const h = Charts.house(state.transactions, year);
-  const names = { affitto: "Affitto", bollette: "Bollette", altro: "Altro in questa categoria" };
-  $("g-house-title").textContent = `Affitto e bollette ${year}`;
-  $("g-house").replaceChildren(...[
-    el("p", { className: "hero", textContent: money(h.net) }),
-    el("p", { className: "muted small", textContent: `Pagati ${money(h.paid)}, rimborsati ${money(h.refunded)}. Anno intero, tutti i conti.` }),
-    el("ul", { className: "values" }, ...h.kinds.filter((k) => k.paid || k.net).map((k) => line(names[k.kind], money(k.net)))),
-    h.advance ? el("p", { className: "warning small", textContent: `Include ${money(h.advance)} di quote ricevute in anticipo per mesi successivi: senza, il netto sarebbe ${money(h.net + h.advance)}.` }) : null,
-    el("ul", { className: "cats" }, categoryRow("casa-anno", "Movimenti dell'anno", h.net, h.rows, null)),
-  ].filter(Boolean));
+// Il riquadro di una categoria in un anno: netto, pagato e rimborsato, voci e movimenti.
+function categoryBox(year, category, entries) {
+  const d = Charts.detail(entries, category, Classifier.stem);
+  const shown = d.parts.slice(0, 6);
+  const rest = d.parts.slice(6);
+  const family = category === "Famiglia";
+  // Casa: un numero solo, con l'indicazione di quanto sono le bollette.
+  const house = category === Charts.HOUSE;
+  const bills = d.parts.find((p) => p.label === "Bollette");
+  return el("div", { className: "box" }, ...[
+    el("h3", { textContent: `${categoryName(category)} ${year}` }),
+    el("p", { className: "hero", textContent: money(d.net) }),
+    el("p", { className: "muted small", textContent: family
+      ? `Uscite ${money(d.paid)}, entrate ${money(d.refunded)}.`
+      : `Pagati ${money(d.paid)}, rimborsati o stornati ${money(d.refunded)}.` }),
+    house
+      ? (bills ? el("p", { className: "small", textContent: `Bollette incluse: circa ${euro0.format(bills.cents / 100)}.` }) : null)
+      : el("ul", { className: "values" }, ...shown.map((p) => line(p.label, money(p.cents))),
+        rest.length ? line(`Altre ${rest.length} voci`, money(Charts.total(rest))) : null),
+    d.advance ? el("p", { className: "warning small", textContent: `Include ${money(d.advance)} di quote ricevute in anticipo per mesi successivi: senza, il netto sarebbe ${money(d.net + d.advance)}.` }) : null,
+    el("ul", { className: "cats" }, categoryRow("anno:" + category, "Movimenti dell'anno", d.net, d.rows))].filter(Boolean));
+}
+
+// Spese totali di ogni anno, di tutti i conti: anno → categorie → riquadro della categoria scelta.
+function renderYears() {
+  const all = Charts.entries(state.transactions);
+  const years = [...new Set(all.map((e) => e.month.slice(0, 4)))].sort().reverse();
+  const toggle = (key, value) => () => {
+    chartView[key] = chartView[key] === value ? null : value;
+    if (key === "year") chartView.yearCategory = null;
+    chartView.open = null;
+    renderCharts();
+  };
+  const row = (label, value, open, onClick) => {
+    const button = el("button", { type: "button", className: "cat", ariaExpanded: String(open) },
+      el("span", { className: "label", textContent: label }), el("span", { className: "amount", textContent: money(value) }));
+    button.addEventListener("click", onClick);
+    return button;
+  };
+  $("g-years").replaceChildren(el("ul", { className: "cats" }, ...years.map((year) => {
+    const entries = all.filter((e) => e.month.startsWith(year));
+    const open = chartView.year === year;
+    const item = el("li", {}, row("Anno " + year, Charts.summary(entries).spend, open, toggle("year", year)));
+    if (!open) return item;
+    const categories = Charts.byCategory(entries);
+    const family = entries.filter((e) => e.kind === "famiglia");
+    if (family.length) categories.push({ category: "Famiglia", cents: Charts.total(family) });
+    item.append(el("ul", { className: "cats nested" }, ...categories.map((c) => {
+      const chosen = chartView.yearCategory === c.category;
+      return el("li", {}, row(c.category === "Famiglia" ? "Famiglia (a parte)" : categoryName(c.category), c.cents, chosen, toggle("yearCategory", c.category)),
+        chosen ? categoryBox(year, c.category, entries) : null);
+    })));
+    return item;
+  })));
 }
 
 function renderCharts() {
@@ -263,8 +266,6 @@ function renderCharts() {
   if (!months.length) return;
   const account = $("g-account").value;
   const category = $("g-category").value;
-  categorySlots = new Map(Charts.byCategory(Charts.entries(state.transactions))
-    .filter((c) => c.category !== Charts.UNASSIGNED).slice(0, 5).map((c, i) => [c.category, "c" + (i + 1)]));
   const list = Charts.entries(state.transactions)
     .filter((e) => months.includes(e.month) && (!account || e.account === account));
 
@@ -272,19 +273,28 @@ function renderCharts() {
   $("g-queued").hidden = !queued;
   $("g-queued").textContent = `${queued} movimenti da classificare in questo periodo non sono nei grafici.`;
   $("g-account-note").hidden = !account;
-  renderWealth(months, account);
-  renderSpending(months, list, category === "Famiglia" ? "Famiglia" : category);
+  renderWealth(months);
+  renderSpending(months, list, category);
   renderSavings(months, list);
-  renderHouse(months);
+  renderYears();
+}
+
+// La sezione dei saldi resta aperta o chiusa come la si è lasciata (su questo dispositivo).
+function bindBalances() {
+  const box = $("g-balances");
+  try { box.open = localStorage.getItem("saldi-aperti") === "1"; } catch { /* resta chiusa */ }
+  box.addEventListener("toggle", () => {
+    try { localStorage.setItem("saldi-aperti", box.open ? "1" : "0"); } catch { /* non si ricorda */ }
+  });
 }
 
 function bindCharts() {
+  bindBalances();
   for (const id of ["g-period", "g-account", "g-category"]) {
     $(id).addEventListener("input", () => {
-      chartView.month = chartView.wealthMonth = null;
-      const category = $("g-category").value;
-      chartView.category = category || null;
+      chartView.month = chartView.wealthMonth = chartView.savingsMonth = chartView.open = null;
       renderCharts();
     });
   }
+  $("g-wealth-account").addEventListener("input", renderCharts);
 }

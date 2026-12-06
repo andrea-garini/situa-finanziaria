@@ -114,21 +114,28 @@
 
   const houseKind = (t) => (/bollett/.test(text(t)) ? "bollette" : /affitto|\brenta?\b|months? anticip/.test(text(t)) ? "affitto" : "altro");
 
-  // Affitto e bollette di un anno: pagato, rimborsato e netto, per tipo.
-  function house(transactions, year) {
-    const rows = entries(transactions.filter((t) => t.booked_on.startsWith(year)))
-      .filter((e) => e.kind === "spesa" && e.category === HOUSE);
-    const kinds = ["affitto", "bollette", "altro"].map((kind) => {
-      const list = rows.filter((e) => houseKind(e.tx) === kind);
-      const paid = total(list.filter((e) => e.cents > 0));
-      const net = total(list);
-      return { kind, paid, refunded: paid - net, net };
-    });
-    const advance = -total(rows.filter((e) => e.tx.category === "Rimborso" && isAdvance(e.tx)));
-    const sum = (key) => kinds.reduce((s, k) => s + k[key], 0);
-    return { kinds, paid: sum("paid"), refunded: sum("refunded"), net: sum("net"), advance, rows };
+  // Dettaglio di una categoria: pagato, rimborsato (o stornato), netto e le voci che lo compongono.
+  // Casa si divide in affitto, bollette e altro; le altre categorie per descrizione (esercente).
+  function detail(list, category, keyOf = (d) => d.toLowerCase()) {
+    const rows = list.filter((e) => (category === "Famiglia" ? e.kind === "famiglia" : e.kind === "spesa" && e.category === category));
+    const groups = new Map();
+    for (const e of rows) {
+      let key, label;
+      if (category === HOUSE) key = label = { affitto: "Affitto", bollette: "Bollette", altro: "Altro in questa categoria" }[houseKind(e.tx)];
+      else if (e.tx.category === "Rimborso") key = label = "Rimborsi";
+      else { key = keyOf(e.tx.description); label = e.tx.description; }
+      const g = groups.get(key) ?? { label, cents: 0, count: 0 };
+      g.cents += e.cents;
+      g.count += 1;
+      groups.set(key, g);
+    }
+    const paid = total(rows.filter((e) => e.cents > 0));
+    const net = total(rows);
+    const parts = [...groups.values()].sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents));
+    const advance = category === HOUSE ? -total(rows.filter((e) => e.tx.category === "Rimborso" && isAdvance(e.tx))) : 0;
+    return { rows, paid, refunded: paid - net, net, parts, advance };
   }
 
-  const api = { HOUSE, UNASSIGNED, INCOME, NOT_SPENDING, refundCategory, entries, total, byCategory, summary, periodMonths, wealth, house };
+  const api = { detail, HOUSE, UNASSIGNED, INCOME, NOT_SPENDING, refundCategory, entries, total, byCategory, summary, periodMonths, wealth };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Charts = api;
 })(typeof window !== "undefined" ? window : globalThis);
