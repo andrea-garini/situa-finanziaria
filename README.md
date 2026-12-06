@@ -3,6 +3,8 @@
 App web statica di finanza personale: HTML e JavaScript, database e login su Supabase.
 
 ## Funzioni (prima versione)
+- Grafica pensata per il telefono, con icone (`icons.js`)
+- Pagina principale a riquadri (Dashboard, Importa, Conti, Movimenti) e centro notifiche per coda e trasferimenti
 - Login con email e password
 - Lista movimenti con filtri per mese, conto, categoria e testo
 - Coda "Da classificare"

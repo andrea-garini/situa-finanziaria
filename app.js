@@ -153,7 +153,38 @@ function render() {
   renderTransfers();
   renderBalances();
   renderAccounts();
+  renderHome();
   renderCharts();
+}
+
+// Riquadri della pagina principale e numero sulla campanella.
+function renderHome() {
+  const now = Balances.current(state.accounts, state.transactions, state.balances);
+  const known = now.filter((c) => c.value !== null);
+  const total = known.reduce((s, c) => s + Math.round(c.value * 100), 0) / 100;
+  const last = state.transactions.reduce((d, t) => (t.booked_on > d ? t.booked_on : d), "");
+  $("home-wealth").textContent = known.length ? euro.format(total) : "—";
+  $("home-wealth-date").textContent = known.length
+    ? `${known.length < now.length ? "Parziale · " : ""}Grafici, risparmio e saldi` : "Grafici, risparmio e saldi";
+  $("home-import").textContent = last ? `Ultimo movimento: ${dayFmt.format(new Date(last))}` : "Nessun estratto caricato";
+  $("home-accounts").textContent = `${state.accounts.length} conti`;
+  $("home-movements").textContent = `${state.transactions.length} in tutto`;
+  const months = Charts.wealth(state.accounts.filter((a) => Balances.roleOf(a.name)), state.balances, Charts.periodMonths("all", state.transactions))
+    .filter((r) => r.total !== null);
+  const [previous, latest] = [months.at(-2), months.at(-1)];
+  $("home-delta").hidden = !previous;
+  if (previous) {
+    const change = (latest.total - previous.total) / 100;
+    $("home-delta").textContent = `${change >= 0 ? "▲ +" : "▼ "}${euro.format(change)} a ${new Intl.DateTimeFormat("it-IT", { month: "long", timeZone: "UTC" }).format(new Date(latest.month + "-01"))}`;
+    $("home-delta").classList.toggle("down", change < 0);
+  }
+  $("home-spark").replaceChildren(...(months.length > 1 ? [sparkline(months.map((r) => r.total))] : []));
+  $("home-recent-card").hidden = state.transactions.length === 0;
+  $("home-recent").replaceChildren(...state.transactions.slice(0, 4).map((t) => el("li", {}, txButton(t))));
+  const pending = state.transactions.filter(isQueued).length + Transfers.propose(state.transactions, state.accounts).length;
+  $("notify-count").textContent = pending;
+  $("notify-count").hidden = pending === 0;
+  $("notify").setAttribute("aria-label", pending ? `Notifiche: ${pending}` : "Notifiche");
 }
 
 function renderControls() {
@@ -178,14 +209,35 @@ function filtered() {
     (!text || `${t.description} ${t.note ?? ""}`.toLowerCase().includes(text)));
 }
 
-function txHead(t) {
+// inList: sotto il nome la categoria (la data è già nell'intestazione del giorno).
+function txHead(t, inList = false) {
   const amount = Number(t.amount);
+  const category = isQueued(t) ? "Da classificare" : t.category ?? "—";
+  const detail = inList ? `${category} · ${accountName(t.account_id)}` : `${dayFmt.format(new Date(t.booked_on))} · ${accountName(t.account_id)}`;
   return el("div", { className: "tx-head" },
+    Icons.forCategory(isQueued(t) ? null : t.category),
     el("div", { className: "tx-text" },
       el("strong", { textContent: t.description }),
-      el("small", { className: "muted", textContent: `${dayFmt.format(new Date(t.booked_on))} · ${accountName(t.account_id)}` }),
-      t.note ? el("small", { textContent: "Nota: " + t.note }) : null),
+      el("small", { className: inList && isQueued(t) ? "warning" : "muted", textContent: detail + (inList && t.transfer_id ? " · collegato" : "") }),
+      t.note ? el("small", { className: "muted", textContent: "Nota: " + t.note }) : null),
     el("span", { className: amount < 0 ? "amount out" : "amount in", textContent: (amount > 0 ? "+" : "") + euro.format(amount) }));
+}
+
+const longDay = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+
+function txButton(t) {
+  const button = el("button", { type: "button", className: "tx" }, txHead(t, true));
+  button.addEventListener("click", () => openEdit(t));
+  return button;
+}
+
+// Movimenti raggruppati per giorno, un riquadro per giorno.
+function byDay(rows) {
+  const days = new Map();
+  for (const t of rows) days.set(t.booked_on, [...(days.get(t.booked_on) ?? []), t]);
+  return [...days].map(([day, list]) => el("li", { className: "day" },
+    el("h3", { textContent: longDay.format(new Date(day)) }),
+    el("div", { className: "group" }, ...list.map(txButton))));
 }
 
 function renderList() {
@@ -193,13 +245,7 @@ function renderList() {
   $("list-summary").textContent = state.transactions.length === 0
     ? "Nessun movimento. Carica un estratto dalla scheda “Importa”."
     : `${rows.length} movimenti`;
-  $("tx-list").replaceChildren(...rows.slice(0, state.shown).map((t) => {
-    const button = el("button", { type: "button", className: "tx" },
-      txHead(t),
-      el("span", { className: isQueued(t) ? "tag pending" : "tag", textContent: (isQueued(t) ? "Da classificare" : t.category ?? "—") + (t.transfer_id ? " · ⇄ collegato" : "") }));
-    button.addEventListener("click", () => openEdit(t));
-    return el("li", {}, button);
-  }));
+  $("tx-list").replaceChildren(...byDay(rows.slice(0, state.shown)));
   $("more").hidden = rows.length <= state.shown;
 }
 
@@ -294,22 +340,36 @@ async function confirmAllSure(button) {
 
 function renderAccounts() {
   $("quick-accounts").hidden = state.accounts.length > 0;
+  const balances = Balances.current(state.accounts, state.transactions, state.balances);
   $("account-list").replaceChildren(...state.accounts.map((a) => {
     const count = state.transactions.filter((t) => t.account_id === a.id).length;
-    return el("li", { className: "card row" },
-      el("strong", { textContent: a.name }),
-      el("span", { className: "muted", textContent: `${a.kind} · ${count} movimenti` }));
+    const now = balances.find((c) => c.account.id === a.id);
+    return el("li", { className: "card account" },
+      Icons.avatar(a.kind === "investimenti" ? "growth" : "bank", a.kind === "investimenti" ? 3 : 1),
+      el("div", { className: "tx-text" },
+        el("strong", { textContent: a.name }),
+        el("small", { className: "muted", textContent: `${a.kind} · ${count} movimenti` })),
+      el("span", { className: "amount", textContent: now?.value === null || !now ? "—" : euro.format(now.value) }));
   }));
 }
 
-function showTab(name) {
-  for (const button of document.querySelectorAll("nav button")) {
-    const active = button.dataset.tab === name;
-    button.classList.toggle("active", active);
-    $("tab-" + button.dataset.tab).hidden = !active;
-  }
+const PAGES = {
+  home: "", grafici: "Dashboard", importa: "Importa", conti: "Conti", movimenti: "Movimenti",
+  coda: "Da classificare", trasferimenti: "Trasferimenti",
+};
+
+// La pagina aperta sta nell'indirizzo (#grafici, ...): così funziona anche il tasto indietro.
+function showPage() {
+  const asked = location.hash.slice(1);
+  const name = Object.hasOwn(PAGES, asked) ? asked : "home";
+  for (const page of Object.keys(PAGES)) $("tab-" + page).hidden = page !== name;
+  $("page-bar").hidden = name === "home";
+  $("page-title").textContent = PAGES[name];
+  $("app-view").dataset.page = name;
+  if ($("notify-dialog").open) $("notify-dialog").close();
   showError("");
   renderCharts();
+  window.scrollTo({ top: 0 });
 }
 
 /* ---------- importazione estratti conto ---------- */
@@ -526,7 +586,8 @@ async function applySession(session) {
   $("queue-list").replaceChildren();
   $("pair-list").replaceChildren();
   if ($("edit-dialog").open) $("edit-dialog").close();
-  showTab("movimenti");
+  if (!userId) history.replaceState(null, "", location.pathname + location.search);
+  showPage();
   render();
   if (!userId) return;
   $("list-summary").textContent = "Caricamento…";
@@ -561,9 +622,10 @@ function bindEvents() {
 
   $("logout").addEventListener("click", () => db.auth.signOut({ scope: "local" }));
 
-  for (const button of document.querySelectorAll("nav button")) {
-    button.addEventListener("click", () => showTab(button.dataset.tab));
-  }
+  window.addEventListener("hashchange", showPage);
+  $("notify").addEventListener("click", () => $("notify-dialog").showModal());
+  $("notify-close").addEventListener("click", () => $("notify-dialog").close());
+  for (const link of document.querySelectorAll(".notify-row")) link.addEventListener("click", () => $("notify-dialog").close());
 
   for (const id of ["f-month", "f-account", "f-category", "f-text"]) {
     $(id).addEventListener("input", () => { state.shown = PAGE; renderList(); });
@@ -658,6 +720,7 @@ function start() {
   }
   const { supabaseUrl, supabaseKey } = window.APP_CONFIG;
   db = window.supabase.createClient(supabaseUrl, supabaseKey);
+  Icons.fill(document);
   bindEvents();
   // setTimeout: Supabase sconsiglia di chiamare il client dentro questa callback.
   db.auth.onAuthStateChange((_event, session) => setTimeout(() => applySession(session), 0));

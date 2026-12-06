@@ -67,7 +67,7 @@ function frame(months, min, max, label, selected, onPick) {
 function bar(f, left, width, from, to, cls) {
   const top = Math.min(f.y(from), f.y(to));
   const height = Math.abs(f.y(from) - f.y(to));
-  if (height > 0) f.data.append(svg("rect", { x: left, y: top, width, height: Math.max(height - 1, 0.8), rx: 1.5, class: cls }));
+  if (height > 0) f.data.append(svg("rect", { x: left, y: top, width, height: Math.max(height - 1, 0.8), rx: 4, class: cls }));
 }
 
 function line(label, value) {
@@ -97,12 +97,37 @@ function renderWealth(months) {
     path += `${pen}${f.x(i)} ${f.y(v)} `;
     pen = "L";
   });
+  if (known.length === values.length && values.length > 1) f.data.append(svg("path", { d: `${path}L${f.x(values.length - 1)} ${f.y(Math.min(0, ...known))}L${f.x(0)} ${f.y(Math.min(0, ...known))}Z`, class: "area" }));
   f.data.append(svg("path", { d: path || "M0 0", class: "line c1" }));
   const at = names.indexOf(selected);
   if (values[at] !== null) f.data.append(svg("circle", { cx: f.x(at), cy: f.y(values[at]), r: 4, class: "dot c1" }));
   box.replaceChildren(f.root,
     el("p", { className: "muted small", textContent: `${account ? account.name : "Tutti i conti"}, fine ${longMonth(selected)}` }),
     el("p", { className: "hero", textContent: values[at] === null ? "—" : money(values[at]) }));
+}
+
+// Andamento in miniatura per la pagina principale (usa i totali in centesimi).
+function sparkline(values) {
+  const low = Math.min(...values), high = Math.max(...values);
+  const points = values.map((v, i) => `${(i * 300) / (values.length - 1)} ${46 - ((v - low) / (high - low || 1)) * 40}`);
+  return svg("svg", { viewBox: "0 0 300 52", class: "spark", preserveAspectRatio: "none", "aria-hidden": "true" },
+    svg("path", { d: `M${points.join("L")}L300 52L0 52Z`, class: "area" }),
+    svg("path", { d: `M${points.join("L")}`, class: "stroke" }));
+}
+
+// Riga di categoria: icona, nome, importo e barra che mostra il peso rispetto alla più grande.
+function categoryContent(category, label, value, max, count) {
+  const share = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
+  return [
+    category ? Icons.forCategory(category) : null,
+    el("span", { className: "label" },
+      el("span", { textContent: label }),
+      count === undefined ? null : el("small", { className: "muted", textContent: count === 1 ? "1 movimento" : `${count} movimenti` }),
+      max > 0 && value > 0 ? svg("svg", { class: "share", viewBox: "0 0 100 4", preserveAspectRatio: "none", "aria-hidden": "true" },
+        svg("rect", { width: 100, height: 4, class: "track" }), svg("rect", { width: share, height: 4, class: "fill" })) : null),
+    el("span", { className: "amount", textContent: money(value) }),
+    Icons.icon("next", "icon chev"),
+  ].filter(Boolean);
 }
 
 function movementList(list) {
@@ -119,11 +144,10 @@ function movementList(list) {
 }
 
 // Riga toccabile di una categoria, con i suoi movimenti quando è aperta.
-function categoryRow(key, label, value, list) {
+function categoryRow(key, label, value, list, category, max = 0) {
   const open = chartView.open === key;
   const button = el("button", { type: "button", className: "cat", ariaExpanded: String(open) },
-    el("span", { className: "label" }, label, el("small", { className: "muted", textContent: ` · ${list.length}` })),
-    el("span", { className: "amount", textContent: money(value) }));
+    ...categoryContent(category, label, value, max, list.length));
   button.addEventListener("click", () => { chartView.open = open ? null : key; renderCharts(); });
   return el("li", {}, button, open ? movementList(list) : null);
 }
@@ -150,13 +174,15 @@ function renderSpending(months, list, category) {
     el("p", { className: "hero", textContent: money(Charts.total(scope)) })];
   if (!selected) nodes.push(el("p", { className: "muted small", textContent: "Tocca un mese per vedere le categorie." }));
   else {
-    const rows = Charts.byCategory(scope).map((c) => categoryRow("mese:" + c.category, categoryName(c.category), c.cents,
-      scope.filter((e) => e.category === c.category)));
-    if (family) rows.push(categoryRow("mese:Famiglia", "Famiglia", Charts.total(scope), scope));
+    const sorted = Charts.byCategory(scope);
+    const max = Math.max(0, ...sorted.map((c) => c.cents));
+    const rows = sorted.map((c) => categoryRow("mese:" + c.category, categoryName(c.category), c.cents,
+      scope.filter((e) => e.category === c.category), c.category, max));
+    if (family) rows.push(categoryRow("mese:Famiglia", "Famiglia", Charts.total(scope), scope, "Famiglia"));
     nodes.push(el("ul", { className: "cats" }, ...rows));
     const home = list.filter((e) => e.kind === "famiglia" && e.month === selected);
     if (!category && home.length) nodes.push(el("h3", { textContent: "Famiglia (a parte, non nel totale)" }),
-      el("ul", { className: "cats" }, categoryRow("mese:Famiglia", "Famiglia, netto", Charts.total(home), home)));
+      el("ul", { className: "cats" }, categoryRow("mese:Famiglia", "Famiglia, netto", Charts.total(home), home, "Famiglia")));
     if (!rows.length) nodes.push(el("p", { className: "muted", textContent: "Nessuna spesa con questi filtri." }));
   }
   $("g-spending").replaceChildren(...nodes);
@@ -181,15 +207,28 @@ function renderSavings(months, list) {
   });
   const scope = selected ? list.filter((e) => e.month === selected) : list;
   const s = Charts.summary(scope);
-  $("g-savings").replaceChildren(
-    el("p", { className: "muted small", textContent: "Quanto ti è rimasto ogni mese. In verde hai messo da parte, in rosso è uscito più di quanto è entrato. Tocca un mese per il calcolo." }),
+  // Le uscite comprendono la Famiglia: così entrate meno uscite fa il risparmio.
+  const incomes = scope.filter((e) => e.kind === "entrata");
+  const outgoing = scope.filter((e) => e.kind === "spesa" || e.kind === "famiglia");
+  const box = (key, label, value, entries) => {
+    const content = [el("small", { className: "muted", textContent: label }), el("strong", { textContent: money(value) })];
+    if (!entries) return el("div", { className: "stat" }, ...content);
+    const open = chartView.open === key;
+    const button = el("button", { type: "button", className: "stat", ariaExpanded: String(open) }, ...content);
+    button.addEventListener("click", () => { chartView.open = open ? null : key; renderCharts(); });
+    return button;
+  };
+  $("g-savings").replaceChildren(...[
+    el("p", { className: "muted small", textContent: "Quanto ti è rimasto ogni mese: verde sopra lo zero, rosso sotto." }),
     f.root,
     el("p", { className: "readout", textContent: selected ? longMonth(selected) : "Totale del periodo" }),
-    el("ul", { className: "cats" }, categoryRow("entrate", "Entrate", s.income, scope.filter((e) => e.kind === "entrata"))),
-    el("ul", { className: "values" },
-      line("− Spese (rimborsi già tolti)", money(s.spend)),
-      line("− Famiglia", money(s.familyNet)),
-      line("= Risparmio", money(s.saving))));
+    el("div", { className: "stats" },
+      box("entrate", "Entrate", s.income, incomes),
+      box("uscite", "Uscite", s.spend + s.familyNet, outgoing),
+      box("risparmio", "Risparmio", s.saving, null)),
+    chartView.open === "entrate" ? movementList(incomes) : null,
+    chartView.open === "uscite" ? movementList(outgoing) : null,
+  ].filter(Boolean));
 }
 
 // Il riquadro di una categoria in un anno: netto, pagato e rimborsato, voci e movimenti.
@@ -225,9 +264,9 @@ function renderYears() {
     chartView.open = null;
     renderCharts();
   };
-  const row = (label, value, open, onClick) => {
+  const row = (label, value, open, onClick, category = null, max = 0) => {
     const button = el("button", { type: "button", className: "cat", ariaExpanded: String(open) },
-      el("span", { className: "label", textContent: label }), el("span", { className: "amount", textContent: money(value) }));
+      ...categoryContent(category, label, value, max));
     button.addEventListener("click", onClick);
     return button;
   };
@@ -239,9 +278,10 @@ function renderYears() {
     const categories = Charts.byCategory(entries);
     const family = entries.filter((e) => e.kind === "famiglia");
     if (family.length) categories.push({ category: "Famiglia", cents: Charts.total(family) });
+    const max = Math.max(0, ...categories.map((c) => c.cents));
     item.append(el("ul", { className: "cats nested" }, ...categories.map((c) => {
       const chosen = chartView.yearCategory === c.category;
-      return el("li", {}, row(c.category === "Famiglia" ? "Famiglia (a parte)" : categoryName(c.category), c.cents, chosen, toggle("yearCategory", c.category)),
+      return el("li", {}, row(c.category === "Famiglia" ? "Famiglia (a parte)" : categoryName(c.category), c.cents, chosen, toggle("yearCategory", c.category), c.category, max),
         chosen ? categoryBox(year, c.category, entries) : null);
     })));
     return item;

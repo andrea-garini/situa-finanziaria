@@ -6,8 +6,13 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; worker-src 'self'; style-src 'self'; connect-src https://qikgltygjhwjbmemglbj.supabase.co; img-src 'self' data:; base-uri 'none'; form-action 'self'; object-src 'none'">
+  <meta name="theme-color" content="#f2f3f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0b0f" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Situa">
+  <link rel="apple-touch-icon" href="icon.png">
   <title>Situa Finanziaria</title>
-  <link rel="stylesheet" href="styles.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=4">
 </head>
 <body>
   <p id="loading" class="center muted">Caricamento…</p>
@@ -30,23 +35,54 @@
   <!-- App -->
   <div id="app-view" hidden>
     <header>
-      <h1>Situa Finanziaria</h1>
-      <button id="logout" type="button">Esci</button>
+      <h1><a href="#">Situa<span> Finanziaria</span></a></h1>
+      <div class="header-actions">
+        <button id="notify" type="button" class="round" aria-label="Notifiche" data-icon="bell">
+          <span id="notify-count" class="badge" hidden></span>
+        </button>
+        <button id="logout" type="button" class="round" aria-label="Esci" title="Esci" data-icon="exit"></button>
+      </div>
     </header>
-
-    <nav>
-      <button type="button" data-tab="movimenti" class="active">Movimenti</button>
-      <button type="button" data-tab="grafici">Grafici</button>
-      <button type="button" data-tab="coda">Da classificare <span id="queue-count" class="badge" hidden></span></button>
-      <button type="button" data-tab="trasferimenti">Trasferimenti <span id="pair-count" class="badge" hidden></span></button>
-      <button type="button" data-tab="importa">Importa</button>
-      <button type="button" data-tab="conti">Conti</button>
-    </nav>
 
     <main>
       <p id="app-error" class="error" role="alert" hidden></p>
 
-      <section id="tab-movimenti">
+      <div id="page-bar" class="page-bar" hidden>
+        <a href="#" class="back round" aria-label="Torna alla home" data-icon="back"></a>
+        <h2 id="page-title"></h2>
+      </div>
+
+      <section id="tab-home" class="home">
+        <a href="#grafici" class="tile tile-main">
+          <span class="tile-head"><strong>Dashboard</strong><span class="chevron" data-icon="next"></span></span>
+          <span class="tile-body">
+            <small>Patrimonio</small>
+            <span id="home-wealth" class="hero"></span>
+            <span id="home-delta" class="pill" hidden></span>
+          </span>
+          <span id="home-spark"></span>
+          <small id="home-wealth-date"></small>
+        </a>
+        <a href="#importa" class="tile tile-import">
+          <span class="avatar solid" data-icon="upload"></span>
+          <span class="tile-text"><strong>Importa estratti</strong><small id="home-import" class="muted"></small></span>
+          <span class="chevron muted" data-icon="next"></span>
+        </a>
+        <a href="#conti" class="tile tile-small">
+          <span class="avatar tint1" data-icon="wallet"></span>
+          <span class="tile-text"><strong>Conti</strong><small id="home-accounts" class="muted"></small></span>
+        </a>
+        <a href="#movimenti" class="tile tile-small">
+          <span class="avatar tint6" data-icon="list"></span>
+          <span class="tile-text"><strong>Movimenti</strong><small id="home-movements" class="muted"></small></span>
+        </a>
+        <div id="home-recent-card" class="card home-recent" hidden>
+          <div class="row"><h2>Ultimi movimenti</h2><a href="#movimenti">Vedi tutti</a></div>
+          <ul id="home-recent" class="list"></ul>
+        </div>
+      </section>
+
+      <section id="tab-movimenti" hidden>
         <div class="filters">
           <label>Mese <select id="f-month"></select></label>
           <label>Conto <select id="f-account"></select></label>
@@ -77,12 +113,14 @@
         <div id="g-body">
           <p id="g-queued" class="warning" hidden></p>
           <div class="card viz"><h2>Patrimonio</h2><label>Mostra <select id="g-wealth-account"></select></label><div id="g-wealth"></div></div>
-          <div class="filters">
-            <label>Conto <select id="g-account"></select></label>
-            <label>Categoria <select id="g-category"></select></label>
+          <div class="column">
+            <div class="filters">
+              <label>Conto <select id="g-account"></select></label>
+              <label>Categoria <select id="g-category"></select></label>
+            </div>
+            <p id="g-account-note" class="muted small" hidden>Con un solo conto, entrate, spese e risparmio contano i suoi movimenti: non corrispondono alla variazione del saldo.</p>
+            <div class="card viz"><h2>Spese per mese</h2><div id="g-spending"></div></div>
           </div>
-          <p id="g-account-note" class="muted small" hidden>Con un solo conto, entrate, spese e risparmio contano i suoi movimenti: non corrispondono alla variazione del saldo.</p>
-          <div class="card viz"><h2>Spese per mese</h2><div id="g-spending"></div></div>
           <div class="card viz"><h2>Entrate e risparmio</h2><div id="g-savings"></div></div>
           <div class="card viz"><h2>Spese per anno</h2><p class="muted small">Anno intero, tutti i conti. Tocca l'anno, poi una categoria.</p><div id="g-years"></div></div>
         </div>
@@ -104,8 +142,8 @@
         <p id="import-no-accounts" class="card" hidden>Prima crea i conti nella scheda “Conti”.</p>
         <form id="import-form" class="card">
           <h2>Importa estratti conto (PDF)</h2>
-          <p class="muted">Scegli uno o più estratti: Imagin, Intesa, Revolut conto, Revolut risparmi o CaixaBank. La pagina riconosce il conto, importa i movimenti nuovi e aggiorna i saldi. I file vengono letti nel tuo browser; ricaricare lo stesso periodo non crea doppioni.</p>
-          <label>File PDF <input type="file" name="files" accept="application/pdf" multiple></label>
+          <p class="muted small">Imagin, Intesa, Revolut conto, Revolut risparmi o CaixaBank. I file vengono letti sul tuo dispositivo e ricaricare lo stesso periodo non crea doppioni.</p>
+          <label class="drop"><span class="avatar solid" data-icon="upload"></span><strong>Scegli i PDF</strong><span class="muted">anche tutti insieme</span><input type="file" name="files" accept="application/pdf" multiple></label>
           <p id="import-message" role="status" hidden></p>
           <div id="import-report"></div>
           <button type="button" id="import-force" hidden>Importa comunque i file con avvisi</button>
@@ -135,6 +173,16 @@
     </main>
   </div>
 
+  <!-- Centro notifiche -->
+  <dialog id="notify-dialog">
+    <div class="notify">
+      <h2>Notifiche</h2>
+      <a href="#coda" class="notify-row"><span class="avatar tint4" data-icon="question"></span><span class="grow">Da classificare</span> <span id="queue-count" class="badge" hidden></span></a>
+      <a href="#trasferimenti" class="notify-row"><span class="avatar tint1" data-icon="swap"></span><span class="grow">Trasferimenti da confermare</span> <span id="pair-count" class="badge" hidden></span></a>
+      <button type="button" id="notify-close">Chiudi</button>
+    </div>
+  </dialog>
+
   <!-- Modifica movimento -->
   <dialog id="edit-dialog">
     <form id="edit-form">
@@ -158,16 +206,17 @@
   </dialog>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.104.1/dist/umd/supabase.js" crossorigin="anonymous"></script>
-  <script src="config.js?v=2"></script>
-  <script src="classifier.js?v=2"></script>
-  <script src="parser-imagin.js?v=2"></script>
-  <script src="parser-intesa.js?v=2"></script>
-  <script src="parser-revolut.js?v=2"></script>
-  <script src="parser-caixa.js?v=2"></script>
-  <script src="transfers.js?v=2"></script>
-  <script src="balances.js?v=2"></script>
-  <script src="charts.js?v=2"></script>
-  <script src="charts-view.js?v=2"></script>
-  <script src="app.js?v=2"></script>
+  <script src="config.js?v=4"></script>
+  <script src="icons.js?v=4"></script>
+  <script src="classifier.js?v=4"></script>
+  <script src="parser-imagin.js?v=4"></script>
+  <script src="parser-intesa.js?v=4"></script>
+  <script src="parser-revolut.js?v=4"></script>
+  <script src="parser-caixa.js?v=4"></script>
+  <script src="transfers.js?v=4"></script>
+  <script src="balances.js?v=4"></script>
+  <script src="charts.js?v=4"></script>
+  <script src="charts-view.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
