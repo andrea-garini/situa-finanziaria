@@ -2,7 +2,7 @@
 
 const CATEGORIES = [
   "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
-  "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
+  "Shopping", "Salute / Palestra", "Abbonamenti", "Contanti",
   "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
   "Famiglia", "Rimborso", "Stipendio", "Vendite", "Interessi", "Altro",
 ];

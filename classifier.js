@@ -6,7 +6,7 @@
 (function (root) {
   const CATEGORIES = [
     "Spese Casa / Bollette", "Spesa Alimentare", "Ristoranti / Bar", "Viaggi / Trasporti",
-    "Shopping", "Salute / Palestra", "Abbonamenti", "Tabacchi", "Contanti",
+    "Shopping", "Salute / Palestra", "Abbonamenti", "Contanti",
     "Commissioni bancarie", "Investimenti / Trasferimento", "Trasferimento",
     "Famiglia", "Rimborso", "Stipendio", "Vendite", "Interessi", "Altro",
   ];
@@ -51,7 +51,7 @@
     [/sammelkartenmarkt/, "Vendite"], // carte vendute online
     [/^accredito bonifico instant/, "Trasferimento"], // soldi inviati da Imagin a Intesa (es. +205 € del 16/09)
     [/^tmb sl\b/, "Viaggi / Trasporti"],
-  [/estanc|expendeduria|tabaccheria/, "Tabacchi"],
+  [/estanc|expendeduria|tabaccheria/, "Altro"], // i tabacchi rientrano in Altro (06/12)
     [/kumato|vivari|mon pollo/, "Ristoranti / Bar"],
     [/cedipsa|tgtg|too good to go/, "Spesa Alimentare"],
   ];
@@ -94,7 +94,7 @@
   }
 
   // Nomi vecchi usati nell'Excel, ricondotti alle categorie ufficiali.
-  const LEGACY = { "salute": "Salute / Palestra", "salute/ palestra": "Salute / Palestra", "investimenti": "Investimenti / Trasferimento" };
+  const LEGACY = { "salute": "Salute / Palestra", "salute/ palestra": "Salute / Palestra", "investimenti": "Investimenti / Trasferimento", "tabacchi": "Altro" };
 
   // Costruisce la memoria da movimenti già categorizzati [{description, category}].
   // Una descrizione entra solo se almeno l'80% delle volte ha avuto la stessa categoria.

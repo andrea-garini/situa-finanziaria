@@ -18,7 +18,6 @@
     bag: "M5 8h14l-1 12H6ZM9 8V7a3 3 0 0 1 6 0v1",
     heart: "M12 20S4 15 4 9.500A4 4 0 0 1 12 7a4 4 0 0 1 8 2.500C20 15 12 20 12 20Z",
     repeat: "M5 10V9a3 3 0 0 1 3-3h11M16 3l3 3-3 3M19 14v1a3 3 0 0 1-3 3H5M8 21l-3-3 3-3",
-    smoke: "M3 16h13v4H3ZM19 16v4M22 16v4M18 12c0-3-4-2-4-5",
     cash: "M3 7h18v10H3ZM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM6 10v.01M18 14v.01",
     bank: "M3 10l9-6 9 6ZM5 10v8M10 10v8M14 10v8M19 10v8M3 21h18",
     swap: "M4 8h14M15 5l3 3-3 3M20 16H6M9 13l-3 3 3 3",
@@ -40,7 +39,7 @@
   const CATEGORY = {
     "Spese Casa / Bollette": ["home", 1], "Spesa Alimentare": ["cart", 2], "Ristoranti / Bar": ["food", 3],
     "Viaggi / Trasporti": ["car", 4], "Shopping": ["bag", 5], "Salute / Palestra": ["heart", 6],
-    "Abbonamenti": ["repeat", 7], "Tabacchi": ["smoke", 8], "Contanti": ["cash", 3], "Commissioni bancarie": ["bank", 8],
+    "Abbonamenti": ["repeat", 7], "Contanti": ["cash", 3], "Commissioni bancarie": ["bank", 8],
     "Investimenti / Trasferimento": ["growth", 1], "Trasferimento": ["swap", 8], "Famiglia": ["people", 5],
     "Rimborso": ["refund", 6], "Stipendio": ["work", 3], "Vendite": ["tag", 4], "Interessi": ["percent", 6], "Altro": ["dots", 8],
     "Non assegnato": ["refund", 8],
